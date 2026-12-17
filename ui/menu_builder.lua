@@ -2,6 +2,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local CheckButton = require("ui/widget/checkbutton")
 local InputDialog = require("ui/widget/inputdialog")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
+local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local _ = require("gettext")
@@ -29,6 +30,12 @@ function OPDSMenuBuilder.buildOPDSMenu(browser)
 		shrink_unneeded_width = true, anchor = anchorFor(browser),
 		buttons = {
 			actionRow(_("Add catalog"), function() browser:addEditCatalog() end), {},
+			actionRow(_("Sync"), function()
+				NetworkMgr:runWhenConnected(function()
+					browser.sync_force = false
+					browser:checkSyncDownload()
+				end)
+			end),
 			actionRow(_("Set sync folder"), function() browser:setSyncDir() end),
 		},
 	}

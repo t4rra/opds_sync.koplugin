@@ -38,18 +38,31 @@ function Sync.checkAndStartSync(browser, server_idx)
 	if not browser.settings.sync_dir then
 		return showInfo(_("Please choose a folder for sync downloads first.\n\nOpen the menu at the top left of the list of catalogs and tap \"Set sync folder\"."))
 	end
-	local server = server_idx and browser.servers[server_idx]
-	if not server then
-		return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
-	end
-	if not (server.sync or server.mirror) then
-		return showInfo(_("This catalog is not set to sync.\n\nLong-press it, tap Edit and tick “Sync catalog”."))
+	local servers_to_sync = {}
+	if server_idx then
+		local server = browser.servers[server_idx]
+		if not server then
+			return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
+		end
+		if not (server.sync or server.mirror) then
+			return showInfo(_("This catalog is not set to sync.\n\nLong-press it, tap Edit and tick “Sync catalog”."))
+		end
+		servers_to_sync[1] = server
+	else
+		for _, server in ipairs(browser.servers or {}) do
+			if server.sync or server.mirror then servers_to_sync[#servers_to_sync + 1] = server end
+		end
+		if #servers_to_sync == 0 then
+			return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
+		end
 	end
 	browser.sync, browser.mirror_results, browser.sync_report = true, {}, nil
 	local info = InfoMessage:new { text = _("Synchronizing lists…") }
 	UIManager:show(info)
 	UIManager:forceRePaint()
-	local ok, err = pcall(function() Sync.fillPendingSyncs(browser, server) end)
+	local ok, err = pcall(function()
+		for _, server in ipairs(servers_to_sync) do Sync.fillPendingSyncs(browser, server) end
+	end)
 	Sync.prunePendingSyncs(browser)
 	Sync.pruneMirrorManifests(browser)
 	UIManager:close(info)

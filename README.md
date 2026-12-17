@@ -9,7 +9,7 @@ KOReader plugin for browsing and syncing from OPDS servers.
 | **Catalogs** | OPDS 1/Atom and OPDS 2.0 catalogs with covers, metadata and pagination. |
 | **Cover & Metadata** | Fixed list layout displaying covers and book metadata. |
 | **Downloads** | Manual single-book downloads with progress and folder/filename options. |
-| **Sync** | Per-catalog Sync new and Re-sync all. |
+| **Sync** | Top-level Sync (enabled catalogs) plus per-catalog Sync and Re-sync all. |
 | **Mirror sync** | Optional sync mode where books removed from catalog are removed from device. |
 | **Metadata** | Saves missing catalog metadata in KOReader for downloaded books. |
 | **Auth** | Per-catalog username/password and custom HTTP headers (for example Cloudflare Access). OAuth is not supported. |
@@ -27,7 +27,7 @@ KOReader's plugin directory (`koreader/plugins/` on Kindle, Kobo and PocketBook;
 
 Open **OPDS Sync Catalog** from KOReader's search tab or a configured gesture. Pick a
 catalog, browse folders and books, and tap a book for details and download options.
-Long-press a catalog to edit, delete, Sync new or Re-sync all. An existing catalog can be
+Long-press a catalog to edit, delete, Sync or Re-sync all. An existing catalog can be
 given custom `Name: value` headers in its edit dialog. Tick **Mirror Sync** in the edit
 dialog to remove locally synced files that disappear from the catalog.
 

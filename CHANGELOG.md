@@ -18,8 +18,8 @@ First release of OPDS Sync v2. Massive codebase/doc cleanup, and removing featur
 
 ### Removed
 
-- Removed page streaming, in-app updates, authentication document discovery, search and facets, default catalogs, appearance settings, the manual download queue and global sync shortcuts.
-- Removed sync size, file type and server filename options; per-catalog Sync new, Re-sync all and Mirror Sync remain.
+- Removed page streaming, in-app updates, authentication document discovery, search and facets, default catalogs, appearance settings and the manual download queue.
+- Removed sync size, file type and server filename options; top-level Sync and per-catalog Sync, Re-sync all and Mirror Sync remain.
 
 ### Fixed
 

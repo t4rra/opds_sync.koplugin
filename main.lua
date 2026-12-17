@@ -2,6 +2,7 @@ local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
+local NetworkMgr = require("ui/network/manager")
 local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -104,6 +105,14 @@ end
 function OPDS:onShowOPDSSyncCatalog()
 	self.opds_browser = self:_createBrowserInstance()
 	UIManager:show(self.opds_browser)
+end
+
+function OPDS:onStartOPDSSync()
+	NetworkMgr:runWhenConnected(function()
+		local browser = self:_createBrowserInstance()
+		browser.sync_force = false
+		browser:checkSyncDownload()
+	end)
 end
 
 function OPDS:showFileDownloadedDialog(file)

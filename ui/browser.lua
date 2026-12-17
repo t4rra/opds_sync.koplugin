@@ -191,7 +191,7 @@ function OPDSBrowser:onMenuHold(item)
 	dialog = require("ui/widget/buttondialog"):new {
 		title = item.text, title_align = "center",
 		buttons = {
-			{ { text = _("Re-sync all"), callback = sync(true) }, { text = _("Sync new"), callback = sync(false) } },
+			{ { text = _("Re-sync all"), callback = sync(true) }, { text = _("Sync"), callback = sync(false) } },
 			{},
 			{
 				{ text = _("Delete"), callback = function()

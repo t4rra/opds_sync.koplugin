@@ -67,9 +67,6 @@ Settings.ICONS = {
 	SEARCH = "\u{f002}",
 	FILTER = "\u{f0b0}",
 	DOWNLOAD = "\u{2B07}",
-	STREAM_START = "\u{23EE}",
-	STREAM_NEXT = "\u{23E9}",
-	STREAM_RESUME = "\u{25B6}",
 	SERIES = "\u{2756}",
 }
 

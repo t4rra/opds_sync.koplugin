@@ -34,7 +34,7 @@ describe("feed", function()
 		local ok, err = pcall(Parser.parse, "true", "application/json"); is_false(ok); match("not a JSON object", err)
 	end)
 
-	it("entry parses titles, authors, details, dates/bounds, series precedence and Kavita/PSE info", function()
+	it("entry parses titles, authors, details, dates/bounds and series precedence", function()
 		local Entry = fresh("feed.entry")
 		local function series(e) return { Entry.parseEntrySeries(e) } end
 		local function index(raw) return select(2, Entry.parseEntrySeries({ ["dc:series"] = "Dune", ["dc:series_index"] = raw })) end
@@ -44,9 +44,8 @@ describe("feed", function()
 			Entry.parseEntryAuthor({ { name = "Ann" }, { uri = "x" }, "junk", { name = {} }, { name = "Cy" } }),
 			Entry.parseEntryAuthor({ name = { "Ann", "Bob" } }), Entry.parseEntryAuthor(nil, "Unknown Author"), Entry.parseEntryAuthor("Ann") })
 		local p, d, l = Entry.parseEntryDetails({ ["dcterms:publisher"] = " Allen & Unwin ", ["dcterms:issued"] = "1937-09-21T00:00:00+00:00", ["dcterms:language"] = "eng" })
-		same({ "Allen & Unwin", "1937-09-21", "eng", "1937-09-21", nil, 12, 9007199254740991 },
-			{ p, d, l, Entry.formatDate(" 1937-09-21T00:00:00Z "), Entry.formatDate("   "), Entry.pageNumber("12"), Entry.pageNumber(9007199254740991) })
-		for _, v in ipairs({ 0, -1, 1.5, "many", math.huge, true, 9007199254740992, nil }) do is_nil(Entry.pageNumber(v), tostring(v)) end
+		same({ "Allen & Unwin", "1937-09-21", "eng", "1937-09-21", nil },
+			{ p, d, l, Entry.formatDate(" 1937-09-21T00:00:00Z "), Entry.formatDate("   ") })
 		local e = { ["dc:series"] = "DC", ["dc:series_index"] = "1", ["dc:seriesPosition"] = "9",
 			meta = { { property = "belongs-to-collection", id = "s", ["#text"] = "Meta" }, { property = "group-position", refines = "#s", ["#text"] = "2" } },
 			content = "SERIES: Content [3]<br />Text", summary = "SERIES: Summary [4]" }
@@ -57,21 +56,6 @@ describe("feed", function()
 		same({ "Dune [Book]", "3" }, series({ content = "SERIES: Dune [Book] [3]" })); same({ "Dune", "4" }, series({ content = "SERIES: [3]", summary = "SERIES: Dune [4]" }))
 		for _, c in ipairs({ { "20.0", "20" }, { "3.50", "3.5" }, { "3.", "3" }, { "2a", "2a" } }) do eq(c[2], index(c[1]), c[1]) end
 		is_nil(index("   ") or index({}))
-		same({ base = "https://library.example:8443/proxy", api_key = "secret", chapter = "42" },
-			Entry.parseKavitaStream("https://library.example:8443/proxy/api/opds/secret/image?chapterId=42&pageNumber={pageNumber}"))
-		for _, url in ipairs({ "/api/opds/secret/image?chapterId=42", "ftp://library.example/api/opds/secret/image?chapterId=42",
-			"https://library.example/api/opds/secret/image?chapterId=abc", "https://library.example/stream?next=/api/opds/secret/image?chapterId=42" }) do is_nil(Entry.parseKavitaStream(url), url) end
-		local bad, err = Entry.parseKavitaStream("https://library.example/api/opds/secret%0A/image?chapterId=42"); same({ nil, "Invalid Kavita API key" }, { bad, err })
-		local href = "https://library.example/api/opds/secret/image?chapterId=42&pageNumber={pageNumber}"
-		for _, c in ipairs({ { 0, 1 }, { 1, 2 }, { 6, 7 }, { 7, 7 }, { 99, 7 } }) do
-			same({ 7, c[2] }, { Entry.extractPSEStreamInfo({ href = href, ["pse:count"] = "7", ["pse:lastRead"] = tostring(c[1]) }) })
-		end
-		local link, base = { href = "image?chapterId=42", ["pse:count"] = "7", ["pse:lastRead"] = "3" }, "https://library.example/proxy/api/opds/secret/"
-		same({ 4, 3 }, { select(2, Entry.extractPSEStreamInfo(link, base .. link.href)), select(2, Entry.extractPSEStreamInfo(link, base .. "image?chapterId=bad")) })
-		same({ 12, 12 }, { Entry.extractPSEStreamInfo({ ["pse:count"] = "12", ["pse:lastRead"] = "99" }) })
-		same({ 12, nil }, { Entry.extractPSEStreamInfo({ ["pse:count"] = "12", ["pse:lastRead"] = "0" }) })
-		for _, v in ipairs({ -1, 1.5, "invalid", math.huge }) do is_nil(select(2, Entry.extractPSEStreamInfo({ ["pse:count"] = 12, ["pse:lastRead"] = v }))) end
-		for _, v in ipairs({ 0, -1, 1.5, math.huge, "many" }) do is_nil(Entry.extractPSEStreamInfo({ ["pse:count"] = v })) end; is_nil(Entry.extractPSEStreamInfo({ ["pse:lastRead"] = 3 }))
 	end)
 
 	it("entry converts descriptions and builds metadata without mutating entries", function()
@@ -106,17 +90,17 @@ describe("feed", function()
 			{ "http://exa mple.org/x", "Invalid hostname format" }, { "http://fe80::1/x", "Invalid hostname format" }, { "http://a.opds:65536/x", "Invalid port" } }) do same({ false, c[2] }, { Catalog.validateUrl(c[1]) }, c[1]) end
 		local Localized = fresh("catalog", { gettext = function(text) return "<" .. text .. ">" end }); eq("<URL cannot be empty>", select(2, Localized.validateUrl(""))); Catalog = fresh("catalog")
 		local headers = { { name = "X-Api-Key", value = "k" } }
-		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/search?q=%s", username = "ann", password = "pw", raw_names = true, headers = headers, sync = true, mirror = true, stream_sync = true })
+		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/search?q=%s", username = "ann", password = "pw", raw_names = true, headers = headers, sync = true, mirror = true })
 		same({ "\u{f46a} \u{f2c0}", "Lib", "ann", "pw" }, { entry.mandatory, entry.text, entry.username, entry.password }); same(headers, entry.headers)
-		is_true(entry.raw_names and entry.sync and entry.mirror and entry.stream_sync and entry.searchable)
+		is_true(entry.raw_names and entry.sync and entry.mirror and entry.searchable)
 		same({ "", false, "\u{f46a} " }, { Catalog.buildRootEntry({ title = "Bare", url = "http://x/opds" }).mandatory,
 			Catalog.buildRootEntry({ title = "B", url = "https://x/a%20b" }).searchable, Catalog.buildRootEntry({ title = "M", url = "u", mirror = true }).mandatory })
 		local menu = Catalog.rootItems({ { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds" } }, { {}, {}, {} })
 		same({ "Downloads", "A", "B", 3 }, { menu[1].text, menu[2].text, menu[3].text, menu[1].mandatory })
 		local servers = {}; menu = numbered(Catalog.rootItems(servers, {}))
-		local idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "New", "example.org/opds", "me", "secret", true, true, headers, true, true }))
+		local idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "New", "example.org/opds", "me", "secret", true, true, headers, true }))
 		same({ 2, 2, true }, { idx, itemnumber, refresh }); same({ "http://example.org/opds", "me", "secret" }, { servers[1].url, servers[1].username, servers[1].password })
-		is_true(servers[1].raw_names and servers[1].sync and servers[1].stream_sync and servers[1].mirror); headers[1].value = "changed"; same({ "k", menu[2] }, { servers[1].headers[1].value, Catalog.buildRootEntry(servers[1]) })
+		is_true(servers[1].raw_names and servers[1].sync and servers[1].mirror); headers[1].value = "changed"; same({ "k", menu[2] }, { servers[1].headers[1].value, Catalog.buildRootEntry(servers[1]) })
 		local a, b = { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds", username = "old", password = "oldpw", sync = true, is_default = true,
 			last_download = "http://b.opds/book/9", headers = { { name = "X-Old", value = "1" } } }
 		servers = { a, b, { title = "C", url = "http://c.opds" } }; menu = numbered(Catalog.rootItems(servers, {}))
@@ -144,7 +128,7 @@ describe("feed", function()
 		end
 		local function context(o)
 			local c = { catalog_type = "application/atom%+xml", search_type = "application/opensearchdescription%+xml", search_template_type = "application/atom%+xml",
-				acquisition_rel = "^http://opds%-spec%.org/acquisition", borrow_rel = ACQ .. "/borrow", stream_rel = "http://vaemendis.net/opds-pse/stream",
+				acquisition_rel = "^http://opds%-spec%.org/acquisition", borrow_rel = ACQ .. "/borrow",
 				facet_rel = "http://opds-spec.org/facet", catalog_rel = { subsection = true }, image_rel = { ["http://opds-spec.org/image"] = true },
 				thumbnail_rel = { ["http://opds-spec.org/image/thumbnail"] = true }, sync = false, prefer_large_covers = false, navigation_thumbnails = false }
 			for k, v in pairs(o or {}) do c[k] = v end; return c

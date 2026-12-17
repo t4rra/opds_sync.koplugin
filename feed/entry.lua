@@ -1,10 +1,6 @@
--- Catalog entry helpers: titles, authors, series, details, streaming and metadata.
+-- Catalog entry helpers: titles, authors, series, details and metadata.
 local util = require("util")
-local logger = require("logger")
-local socket_url = require("socket.url")
 local _ = require("gettext")
-local UriTemplate = require("lib.uri_template")
-local RequestHeaders = require("lib.headers")
 local Entry = {}
 
 local UNKNOWN_TITLE = "Unknown"
@@ -134,64 +130,6 @@ function Entry.parseEntrySeries(entry)
 	if not name then name, index = seriesFromContent(entry.content) end
 	if not name then name, index = seriesFromContent(entry.summary) end
 	if name then return name, normalizeSeriesIndex(index) end
-end
-
-function Entry.pageNumber(value)
-	if type(value) ~= "number" and type(value) ~= "string" then return nil end
-	local number = tonumber(value)
-	if number and number >= 1 and number <= 9007199254740991 and number % 1 == 0 then
-		return number
-	end
-end
-
-function Entry.parseKavitaStream(remote_url)
-	local parsed = type(remote_url) == "string" and socket_url.parse(remote_url)
-	if not parsed or not parsed.host or (parsed.scheme ~= "http" and parsed.scheme ~= "https") then
-		return nil
-	end
-	local prefix, api_key = (parsed.path or ""):match("^(.-)/api/opds/([^/]+)/image$")
-	if not prefix then return nil end
-	local decoded_key = socket_url.unescape(api_key)
-	if not RequestHeaders.validate("Authentication", decoded_key) then
-		return nil, "Invalid Kavita API key"
-	end
-	local chapter = parsed.query and ("&" .. parsed.query):match("&chapterId=([^&]+)")
-	if not chapter or not chapter:match("^%d+$") or not Entry.pageNumber(chapter) then
-		return nil, "Invalid Kavita chapter identity"
-	end
-	return {
-		base = socket_url.build { scheme = parsed.scheme, authority = parsed.authority, path = prefix },
-		api_key = UriTemplate.expand("{key}", { key = decoded_key }),
-		chapter = chapter,
-	}
-end
-
-function Entry.extractPSEStreamInfo(link, stream_url)
-	local count, last_read, raw
-	for key, value in pairs(link) do
-		local suffix = type(key) == "string" and key:match(":(%a+)$")
-		if suffix == "count" then
-			count = Entry.pageNumber(value)
-			if not count then logger.warn("OPDS Sync invalid PSE page count") end
-		elseif suffix == "lastRead" then
-			raw = tonumber(value)
-			last_read = Entry.pageNumber(value)
-			if not last_read and raw ~= 0 then logger.warn("OPDS Sync invalid PSE resume position") end
-		end
-	end
-	if not count then return nil end
-	if last_read and last_read > count then
-		logger.warn("OPDS Sync PSE resume position exceeds page count")
-		last_read = count
-	end
-	if Entry.parseKavitaStream(stream_url or link.href) then
-		if raw == 0 then
-			last_read = 1
-		elseif last_read and last_read < count then
-			last_read = last_read + 1
-		end
-	end
-	return count, last_read
 end
 
 function Entry.getDescription(entry)

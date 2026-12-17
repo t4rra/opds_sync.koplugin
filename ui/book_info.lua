@@ -1,4 +1,4 @@
--- Book information dialog with cover preview, downloads, streaming and filename options.
+-- Book information dialog with cover preview, downloads and filename options.
 local BD = require("ui/bidi")
 local Blitbuffer = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -33,7 +33,7 @@ local CatalogUtils = require("feed.entry")
 local Covers = require("covers")
 local CoverLoader = require("cover_loader")
 local Downloads = require("downloads")
-local Stream = require("stream")
+local CoverViewer = require("ui.cover_viewer")
 local UIUtils = require("ui.utils")
 local DownloadDialogs = require("ui.download_dialogs")
 local ICONS = require("settings").ICONS
@@ -47,13 +47,9 @@ local function closeAndDownload(browser, item, dl, add_to_queue)
 	closeInfo(browser)
 	DownloadDialogs.download(browser, item, filename, dl.acquisition, dl.filetype, add_to_queue)
 end
-local function openStream(browser, item, acquisition, choose_page, use_feed_position)
-	closeInfo(browser)
-	Stream.openBook(browser, item, acquisition, choose_page, use_feed_position)
-end
 local function fullCover(browser, cover_link)
 	if not cover_link then return end
-	Stream.streamPages(cover_link, 1, false, browser.root_catalog_username, browser.root_catalog_password, nil, { basic_auth_origin = browser.root_catalog_url or false })
+	CoverViewer.show(cover_link, browser.root_catalog_username, browser.root_catalog_password, browser.root_catalog_url or false)
 end
 local function showFormatSelectionDialog(browser, item, downloadable, add_to_queue, parent_dialog)
 	local buttons = {}
@@ -118,13 +114,10 @@ function BookInfoDialog.build(browser, item)
 	CoverLoader.stopPrefetch(browser)
 	local dialog, cover_batch, halt_cover_loading, dialog_closed = nil, nil, nil, false
 	browser._custom_filename = not browser.root_catalog_raw_names and (browser._custom_filename or UIUtils.defaultFilename(item)) or nil
-	local pse_acquisition, downloadable, format_labels = nil, {}, {}
+	local downloadable, format_labels = {}, {}
 	for __, acquisition in ipairs(item.acquisitions) do
-		local filetype = not acquisition.count and acquisition.type ~= "borrow" and Downloads.getFiletype(acquisition)
-		if acquisition.count then
-			pse_acquisition = pse_acquisition or acquisition
-			format_labels[#format_labels + 1] = _("Stream") .. " (" .. acquisition.count .. " " .. _("pages") .. ")"
-		elseif acquisition.type == "borrow" then
+		local filetype = acquisition.type ~= "borrow" and Downloads.getFiletype(acquisition)
+		if acquisition.type == "borrow" then
 			format_labels[#format_labels + 1] = _("Borrow")
 		elseif filetype then
 			downloadable[#downloadable + 1] = { acquisition = acquisition, filetype = filetype }
@@ -208,16 +201,6 @@ function BookInfoDialog.build(browser, item)
 		},
 	}
 	local buttons_table = {}
-	if pse_acquisition then
-		buttons_table[#buttons_table + 1] = {
-			button(ICONS.STREAM_START .. " " .. _("Stream"), function() openStream(browser, item, pse_acquisition) end),
-			button(_("Stream from page") .. " " .. ICONS.STREAM_NEXT, function() openStream(browser, item, pse_acquisition, true) end),
-		}
-		if pse_acquisition.last_read then
-			local resume_text = ICONS.STREAM_RESUME .. " " .. _("Resume") .. " (" .. pse_acquisition.last_read .. ")"
-			buttons_table[#buttons_table + 1] = { button(resume_text, function() openStream(browser, item, pse_acquisition, false, true) end) }
-		end
-	end
 	if #downloadable > 0 then
 		local action_row = {}
 		if #downloadable == 1 then

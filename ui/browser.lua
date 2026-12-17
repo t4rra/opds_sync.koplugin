@@ -15,7 +15,7 @@ local Downloads = require("downloads")
 local ICON_MENU, ICON_PLUS = "appbar.menu", "plus"
 local CATALOG_TYPE, SEARCH_TYPE = "application/atom%+xml", "application/opensearchdescription%+xml"
 local SEARCH_TEMPLATE_TYPE, ACQUISITION_REL = "application/atom%+xml", "^http://opds%-spec%.org/acquisition"
-local BORROW_REL, STREAM_REL, FACET_REL = "http://opds-spec.org/acquisition/borrow", "http://vaemendis.net/opds-pse/stream", "http://opds-spec.org/facet"
+local BORROW_REL, FACET_REL = "http://opds-spec.org/acquisition/borrow", "http://opds-spec.org/facet"
 local CATALOG_REL = {
 	subsection = true, ["http://opds-spec.org/subsection"] = true, ["http://opds-spec.org/crawlable"] = true,
 	["http://opds-spec.org/sort/popular"] = true, ["http://opds-spec.org/sort/new"] = true,
@@ -26,7 +26,7 @@ local THUMBNAIL_REL = {
 }
 local MAPPER_FIELDS = {
 	"catalog_type", "search_type", "search_template_type", "acquisition_rel", "borrow_rel",
-	"stream_rel", "facet_rel", "catalog_rel", "image_rel", "thumbnail_rel",
+	"facet_rel", "catalog_rel", "image_rel", "thumbnail_rel",
 }
 local function originFor(browser) return Headers.originKey(browser.root_catalog_url) or false end
 local function mapperContext(browser)
@@ -41,7 +41,7 @@ local function mapperContext(browser)
 end
 local function setRootCatalog(browser, root)
 	browser.root_catalog_title = root.text
-	for __, key in ipairs({ "url", "username", "password", "raw_names", "stream_sync" }) do browser["root_catalog_" .. key] = root[key] end
+	for __, key in ipairs({ "url", "username", "password", "raw_names" }) do browser["root_catalog_" .. key] = root[key] end
 end
 local function showKeyboard(dialog)
 	UIManager:show(dialog)
@@ -73,7 +73,7 @@ end
 local OPDSBrowser = OPDSCoverMenu:extend {
 	title_shrink_font_to_fit = true, catalog_type = CATALOG_TYPE, search_type = SEARCH_TYPE,
 	search_template_type = SEARCH_TEMPLATE_TYPE, acquisition_rel = ACQUISITION_REL, borrow_rel = BORROW_REL,
-	stream_rel = STREAM_REL, facet_rel = FACET_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
+	facet_rel = FACET_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
 	thumbnail_rel = THUMBNAIL_REL, root_catalog_title = nil, root_catalog_username = nil, root_catalog_password = nil, facet_groups = nil,
 }
 function OPDSBrowser:init()

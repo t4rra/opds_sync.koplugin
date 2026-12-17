@@ -117,13 +117,6 @@ function Atom.map(catalog, item_url, context, debug_callback)
 					acquisitions[#acquisitions + 1] = { type = "borrow" }
 				elseif UrlUtils.isAcquisitionLink(link, context.acquisition_rel) then
 					acquisitions[#acquisitions + 1] = { type = link.type, href = href, title = link.title }
-				elseif link.rel == context.stream_rel then
-					local count, last_read = Entry.extractPSEStreamInfo(link, href)
-					if count then
-						acquisitions[#acquisitions + 1] = {
-							type = link.type, href = href, title = link.title, count = count, last_read = last_read,
-						}
-					end
 				elseif context.thumbnail_rel[link.rel] then item.thumbnail = href
 				elseif context.image_rel[link.rel] then item.image = href
 				elseif link.rel ~= "alternate" and FileUtils.mimeExtension(link.type, DocumentRegistry) then

@@ -1,6 +1,5 @@
 local ButtonDialog = require("ui/widget/buttondialog")
 local CheckButton = require("ui/widget/checkbutton")
-local ConfirmBox = require("ui/widget/confirmbox")
 local InputDialog = require("ui/widget/inputdialog")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
@@ -102,7 +101,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 	}
 	if item then fields[1].text, fields[2].text, fields[3].text, fields[4].text = item.text, item.url, item.username, item.password end
 	local headers = RequestHeaders.copy(item and item.headers) or {}
-	local dialog, raw_names, sync_catalog, mirror_sync, stream_sync
+	local dialog, raw_names, sync_catalog, mirror_sync
 	local function headersButtonText() return #headers == 0 and _("Headers") or T(_("Headers (%1)"), #headers) end
 	local function editHeaders()
 		local headers_dialog
@@ -143,19 +142,9 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 		end
 		new_fields[2] = validated_url_or_error
 		new_fields[5], new_fields[6], new_fields[7] = raw_names.checked or nil, sync_catalog.checked or nil, headers
-		new_fields[8], new_fields[9] = stream_sync.checked or nil, mirror_sync.checked or nil
-		local function save()
-			browser:editCatalogFromInput(new_fields, item)
-			UIManager:close(dialog)
-		end
-		if new_fields[8] then
-			UIManager:show(ConfirmBox:new {
-				ok_text = _("Save and enable"), ok_callback = save,
-				text = _("Enable two-way reading progress for supported Kavita and Komga page streams?\n\nChanges to painted pages are sent to the server. Rewinding can reset progress; Kavita's first page can mark a chapter unread. Sending the final page marks a book complete. Conflicts ask which position to use.\n\nClosing or suspending cancels requests and keeps pending changes locally until reopening. These servers cannot guarantee atomic conflict detection. Downloaded books are not synchronized."),
-			})
-		else
-			save()
-		end
+		new_fields[8] = mirror_sync.checked or nil
+		browser:editCatalogFromInput(new_fields, item)
+		UIManager:close(dialog)
 	end
 	dialog = MultiInputDialog:new {
 		title = item and _("Edit OPDS catalog") or _("Add OPDS catalog"), fields = fields,
@@ -176,8 +165,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 	end)
 	mirror_sync = checkButton(_("Mirror Sync"), item and item.mirror == true)
 	mirror_sync.enabled = item and item.sync and true or false
-	stream_sync = checkButton(_("Sync streaming progress"), item and item.stream_sync == true)
-	for __, widget in ipairs({ raw_names, sync_catalog, mirror_sync, stream_sync }) do dialog:addWidget(widget) end
+	for __, widget in ipairs({ raw_names, sync_catalog, mirror_sync }) do dialog:addWidget(widget) end
 	return dialog
 end
 local function confirmInputDialog(title, opts, confirm_text, onConfirm)

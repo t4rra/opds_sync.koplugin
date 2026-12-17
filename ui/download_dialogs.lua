@@ -12,7 +12,7 @@ local util = require("util")
 local _ = require("gettext")
 local CatalogUtils = require("feed.entry")
 local Downloads = require("downloads")
-local Stream = require("stream")
+local CoverViewer = require("ui.cover_viewer")
 local UIUtils = require("ui.utils")
 local ICONS = require("settings").ICONS
 
@@ -29,30 +29,15 @@ function DownloadDialogBuilder.download(browser, item, filename, acquisition, fi
 			browser.root_catalog_password, browser.file_downloaded_callback, { metadata = CatalogUtils.getMetadata(item) })
 	end
 end
-local function openStream(browser, item, acquisition, choose_page, use_feed_position)
-	Stream.openBook(browser, item, acquisition, choose_page, use_feed_position)
-	UIManager:close(browser.download_dialog)
-end
 local function closeAndDownload(browser, item, filename, acquisition, filetype, add_to_queue)
 	UIManager:close(browser.download_dialog)
 	DownloadDialogBuilder.download(browser, item, filename, acquisition, filetype, add_to_queue)
 end
 function DownloadDialogBuilder.buildDownloadDialog(browser, item, filename, createTitle)
-	local buttons, stream_buttons, download_buttons = {}, nil, {}
+	local buttons, download_buttons = {}, {}
 	local filename_orig = filename
 	for __, acquisition in ipairs(item.acquisitions) do
-		if acquisition.count then
-			stream_buttons = { {
-				{ text = ICONS.STREAM_START .. " " .. _("Page stream"), callback = function() openStream(browser, item, acquisition) end },
-				{ text = _("Stream from page") .. " " .. ICONS.STREAM_NEXT, callback = function() openStream(browser, item, acquisition, true) end },
-			} }
-			if acquisition.last_read then
-				stream_buttons[#stream_buttons + 1] = { {
-					text = ICONS.STREAM_RESUME .. " " .. _("Resume stream from page") .. " " .. acquisition.last_read,
-					callback = function() openStream(browser, item, acquisition, false, true) end,
-				} }
-			end
-		elseif acquisition.type == "borrow" then
+		if acquisition.type == "borrow" then
 			download_buttons[#download_buttons + 1] = { text = _("Borrow"), enabled = false }
 		else
 			local filetype = Downloads.getFiletype(acquisition)
@@ -64,10 +49,6 @@ function DownloadDialogBuilder.buildDownloadDialog(browser, item, filename, crea
 				}
 			end
 		end
-	end
-	if stream_buttons then
-		for __, row in ipairs(stream_buttons) do buttons[#buttons + 1] = row end
-		if #download_buttons > 0 then buttons[#buttons + 1] = {} end
 	end
 	for __, download_button in ipairs(download_buttons) do buttons[#buttons + 1] = { download_button } end
 	buttons[#buttons + 1] = {}
@@ -103,8 +84,7 @@ function DownloadDialogBuilder.buildDownloadDialog(browser, item, filename, crea
 	local description = CatalogUtils.getDescription(item)
 	buttons[#buttons + 1] = {
 		{ text = _("Book cover"), enabled = cover_link and true or false, callback = function()
-			Stream.streamPages(cover_link, 1, false, browser.root_catalog_username, browser.root_catalog_password, nil,
-				{ basic_auth_origin = browser.root_catalog_url or false })
+			CoverViewer.show(cover_link, browser.root_catalog_username, browser.root_catalog_password, browser.root_catalog_url or false)
 		end },
 		{ text = _("Book information"), enabled = description:find("%S") ~= nil, callback = function()
 			UIManager:show(TextViewer:new { title = item.text, title_multilines = true, text = description, text_type = "book_info" })

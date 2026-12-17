@@ -20,10 +20,6 @@ local function closeRow(getDialog, text, action)
 		action()
 	end } }
 end
-local function viewToggleRow(browser, getDialog)
-	local text = browser:getDisplayMode() == "list" and ICONS.GRID_VIEW .. " " .. _("Switch to Grid View") or ICONS.LIST_VIEW .. " " .. _("Switch to List View")
-	return closeRow(getDialog, text, function() browser:toggleViewMode() end)
-end
 local function addCatalogRow(browser, getDialog, catalog_url) return closeRow(getDialog, ICONS.ADD_CATALOG .. " " .. _("Add catalog"), function() browser:addSubCatalog(catalog_url) end) end
 function OPDSMenuBuilder.buildOPDSMenu(browser)
 	local dialog
@@ -38,15 +34,10 @@ function OPDSMenuBuilder.buildOPDSMenu(browser)
 	}
 	return dialog
 end
-function OPDSMenuBuilder.buildCatalogMenu(browser, catalog_url, has_covers)
-	local buttons, dialog = {}, nil
+function OPDSMenuBuilder.buildCatalogMenu(browser, catalog_url)
+	local dialog
 	local function getDialog() return dialog end
-	if has_covers then
-		buttons[#buttons + 1] = viewToggleRow(browser, getDialog)
-		buttons[#buttons + 1] = {}
-	end
-	buttons[#buttons + 1] = addCatalogRow(browser, getDialog, catalog_url)
-	dialog = ButtonDialog:new { buttons = buttons, shrink_unneeded_width = true, anchor = anchorFor(browser) }
+	dialog = ButtonDialog:new { buttons = { addCatalogRow(browser, getDialog, catalog_url) }, shrink_unneeded_width = true, anchor = anchorFor(browser) }
 	return dialog
 end
 local HEADER_ERRORS = {

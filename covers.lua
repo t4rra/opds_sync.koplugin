@@ -231,12 +231,12 @@ end
 local function startBatch(batch, urls, callback)
 	loadImageDeps()
 	setmetatable(batch, Batch)
-	batch.callback, batch.loading, batch.cancelled = callback, #urls > 0, false
+	batch.callback, batch.loading = callback, #urls > 0
 	local stop_loading, delivered, blocked = false, false, false
 	local next_index, jobs, ready = 1, {}, {}
 	local continuation, pending_fetch, delay
-	local ttl_seconds = (batch.cache_ttl_minutes or DEFAULT_TTL_MINUTES) * 60
-	local max_bytes = (batch.cache_max_mb or DEFAULT_CACHE_MB) * 1024 * 1024
+	local ttl_seconds = DEFAULT_TTL_MINUTES * 60
+	local max_bytes = DEFAULT_CACHE_MB * 1024 * 1024
 	local function deliver(url, content, cache_key, stale_content)
 		if content and cache_key and not Cache.put(cache_key, content, max_bytes) then
 			logger.warn("OPDS Sync", "ImageLoader:", "Failed to cache cover")
@@ -256,7 +256,7 @@ local function startBatch(batch, urls, callback)
 		if not stop_loading then UIManager:scheduleIn(delay, poll) end
 	end
 	halt = function()
-		stop_loading, batch.loading, batch.cancelled = true, false, true
+		stop_loading, batch.loading = true, false
 		batch.callback, continuation, pending_fetch = nil, nil, nil
 		UIManager:unschedule(poll)
 		UIManager:unschedule(after_paint)
@@ -270,10 +270,6 @@ local function startBatch(batch, urls, callback)
 	end
 	poll = function()
 		if stop_loading then return end
-		if batch.can_continue and not batch.can_continue() then
-			halt()
-			return
-		end
 		delivered, blocked = false, false
 		-- Reap finished children even during input; disk reads and callbacks wait for an idle slice.
 		for index = #jobs, 1, -1 do
@@ -310,8 +306,7 @@ local function startBatch(batch, urls, callback)
 				next_index = next_index + 1
 			end
 			local fetch = pending_fetch
-			local cache_key = batch.cover_cache_enabled ~= false
-				and Http.cacheKey(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
+			local cache_key = Http.cacheKey(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
 			-- Headers or credentials may change while waiting for another batch's worker slot.
 			if fetch.cache_key ~= cache_key then
 				fetch.cache_key = cache_key
@@ -325,14 +320,10 @@ local function startBatch(batch, urls, callback)
 			-- Contention is not a fork failure: wait rather than fetching synchronously.
 			if pending_fetch and active_jobs < MAX_PARALLEL then
 				pending_fetch = nil
-				local job = batch.parallel_downloads ~= false
-					and startFetch(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
+				local job = startFetch(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
 				if job then
 					job.stale_content, job.cache_key = fetch.stale_content, fetch.cache_key
 					jobs[#jobs + 1] = job
-				elseif batch.prefetch then
-					logger.warn("OPDS Sync", "ImageLoader:", "Skipping cover prefetch: subprocess unavailable")
-					next_index = #urls + 1
 				else
 					local success, content = Http.fetch(fetch.url, IMAGE_TIMEOUT, IMAGE_MAX_TIME,
 						batch.username, batch.password, batch.basic_auth_origin)
@@ -359,19 +350,10 @@ local function startBatch(batch, urls, callback)
 	return batch, halt
 end
 
-function Covers.loadImages(urls, callback, username, password, cache_enabled, max_mb, ttl_minutes, parallel_downloads, basic_auth_origin)
-	return startBatch({ username = username, password = password, basic_auth_origin = basic_auth_origin,
-		cover_cache_enabled = cache_enabled ~= false, cache_max_mb = max_mb, cache_ttl_minutes = ttl_minutes,
-		parallel_downloads = parallel_downloads ~= false }, urls, callback)
+function Covers.loadImages(urls, callback, username, password, basic_auth_origin)
+	return startBatch({ username = username, password = password, basic_auth_origin = basic_auth_origin }, urls, callback)
 end
 
-function Covers.prefetch(urls, username, password, max_mb, ttl_minutes, can_continue, basic_auth_origin)
-	return startBatch({ prefetch = true, username = username, password = password, basic_auth_origin = basic_auth_origin,
-		cover_cache_enabled = true, parallel_downloads = true, cache_max_mb = max_mb,
-		cache_ttl_minutes = ttl_minutes, can_continue = can_continue }, urls, nil)
-end
-
-function Covers.clearCache() Cache.clear() end
 function Covers.purgeCache() Cache.purge() end
 
 return Covers

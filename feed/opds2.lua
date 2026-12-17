@@ -185,7 +185,7 @@ local function acquisitionsOf(links, build_href, context, language)
 	return acquisitions
 end
 
-local function publicationItem(publication, build_href, context, language, debug_callback)
+local function publicationItem(publication, build_href, context, language)
 	if type(publication) ~= "table" then return nil end
 	local metadata = type(publication.metadata) == "table" and publication.metadata or {}
 	local item = { acquisitions = acquisitionsOf(publication.links, build_href, context, language) }
@@ -198,7 +198,7 @@ local function publicationItem(publication, build_href, context, language, debug
 	item.published, item.language = Entry.formatDate(metadata.published), languageOf(metadata)
 	local thumbnail, image = imagesOf(publication.images, context)
 	item.thumbnail, item.image = thumbnail and build_href(thumbnail), image and build_href(image)
-	Entry.selectCover(item, context, title, debug_callback)
+	Entry.selectCover(item)
 	local description = localized(metadata.description, language)
 	item.content = hasText(description) and description or nil
 	return item
@@ -249,7 +249,7 @@ local function onlyShelves(catalog, language)
 	return shelves > 0
 end
 
-function Opds2.map(catalog, item_url, context, debug_callback)
+function Opds2.map(catalog, item_url, context)
 	local items = {}
 	if type(catalog) ~= "table" then return items end
 	local language = context.language or uiLanguage()
@@ -275,15 +275,14 @@ function Opds2.map(catalog, item_url, context, debug_callback)
 	items.hrefs = hrefs
 	local function addPublications(publications)
 		for _, publication in ipairs(list(publications)) do
-			local item = publicationItem(publication, build_href, context, language, debug_callback)
+			local item = publicationItem(publication, build_href, context, language)
 			if item then items[#items + 1] = item end
 		end
 	end
 	if shelf then
 		items.hrefs = {}
 		local group = list(catalog.groups)[shelf]
-		if isShelf(group, language) then addPublications(group.publications)
-		elseif debug_callback then debug_callback("The feed has no OPDS 2.0 shelf", shelf) end
+		if isShelf(group, language) then addPublications(group.publications) end
 		return items
 	end
 	local function addNavigation(links, group_title)
@@ -315,8 +314,6 @@ function Opds2.map(catalog, item_url, context, debug_callback)
 				local metadata = type(group.metadata) == "table" and group.metadata or {}
 				if title and target then
 					items[#items + 1] = folderItem(title, build_href(target.href), tonumber(metadata.numberOfItems))
-				elseif debug_callback then
-					debug_callback("Skipping OPDS 2.0 group without a link:", title or index)
 				end
 			end
 		end

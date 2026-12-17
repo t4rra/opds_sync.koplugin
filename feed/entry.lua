@@ -165,15 +165,12 @@ function Entry.getMetadata(entry)
 	return metadata
 end
 
-function Entry.selectCover(item, context, title, debug_callback)
+function Entry.selectCover(item)
 	local is_book = #item.acquisitions > 0
-	if not (item.thumbnail or item.image) or not (is_book or (item.url ~= nil and context.navigation_thumbnails)) then
+	if not (item.thumbnail or item.image) or not (is_book or (item.url ~= nil)) then
 		return
 	end
-	if debug_callback then
-		debug_callback(is_book and "Book entry with cover:" or "Catalog entry with cover:", title)
-	end
-	item.cover_url = (context.prefer_large_covers and item.image) or item.thumbnail or item.image
+	item.cover_url = item.thumbnail or item.image
 	item.lazy_load_cover = true
 end
 

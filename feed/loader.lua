@@ -11,10 +11,10 @@ function Loader.prepare(url, context)
 	local state = FeedFetch.newRequestState(context.basic_auth_origin or false)
 	local ok, result = pcall(function()
 		local items = FeedFetch.genItemTableFromURL(
-			url, context.username, context.password, context.debug_callback,
+			url, context.username, context.password,
 			function(catalog, address)
 				local mapper = Parser.isOpds2(catalog) and Opds2Mapper or AtomMapper
-				return mapper.map(catalog, address, context, context.debug_callback)
+				return mapper.map(catalog, address, context)
 			end,
 			state
 		)

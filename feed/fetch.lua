@@ -115,7 +115,7 @@ function FeedFetch.isWebPage(text)
 	return head:match("^%s*<!doctype%s+html[%s>]") ~= nil or head:match("^%s*<html[%s>]") ~= nil
 end
 
-function FeedFetch.parseFeed(item_url, username, password, debug_callback, state, basic_auth_origin)
+function FeedFetch.parseFeed(item_url, username, password, state, basic_auth_origin)
 	local BD = require("ui/bidi")
 	item_url = Url.stripFragment(item_url)
 	if basic_auth_origin == nil and state then basic_auth_origin = state.basic_auth_origin end
@@ -127,7 +127,6 @@ function FeedFetch.parseFeed(item_url, username, password, debug_callback, state
 	local content_type = headers and headers["content-type"]
 	if feed and cached and feed == cached.xml then
 		content_type = cached.content_type or content_type
-		if debug_callback then debug_callback("Cache hit for", item_url) end
 	elseif feed and headers and (headers["etag"] or headers["last-modified"]) then
 		local entry = {
 			xml = feed, etag = headers["etag"], last_modified = headers["last-modified"],
@@ -164,11 +163,11 @@ function FeedFetch.getServerFileName(item_url, filetype, username, password, bas
 end
 
 function FeedFetch.genItemTableFromURL(
-	item_url, username, password, debug_callback, catalog_parser, state, basic_auth_origin
+	item_url, username, password, catalog_parser, state, basic_auth_origin
 )
 	local BD = require("ui/bidi")
 	local ok, catalog = pcall(
-		FeedFetch.parseFeed, item_url, username, password, debug_callback, state, basic_auth_origin
+		FeedFetch.parseFeed, item_url, username, password, state, basic_auth_origin
 	)
 	if ok and catalog then return catalog_parser(catalog, item_url) end
 	logger.info("Cannot get catalog info from", item_url, ok and "Failed to fetch or parse feed" or tostring(catalog))

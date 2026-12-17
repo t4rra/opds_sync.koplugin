@@ -69,7 +69,7 @@ function Atom.parse(text)
 	return assert(flatTable(luxl.new(text, #text)))
 end
 
-function Atom.map(catalog, item_url, context, debug_callback)
+function Atom.map(catalog, item_url, context)
 	local items = {}
 	if not catalog then return items end
 	local feed = catalog.feed or catalog
@@ -122,7 +122,7 @@ function Atom.map(catalog, item_url, context, debug_callback)
 		item.text = author and (title .. " - " .. author) or title
 		item.series, item.series_index = Entry.parseEntrySeries(entry)
 		item.publisher, item.published, item.language = Entry.parseEntryDetails(entry)
-		Entry.selectCover(item, context, title, debug_callback)
+		Entry.selectCover(item)
 		item.title, item.author = title, author
 		local content = hasText(entry.content) and entry.content or (hasText(entry.summary) and entry.summary)
 		if content then item.content = content end

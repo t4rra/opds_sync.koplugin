@@ -127,7 +127,7 @@ describe("feed", function()
 			local c = { catalog_type = "application/atom%+xml",
 				acquisition_rel = "^http://opds%-spec%.org/acquisition", borrow_rel = ACQ .. "/borrow",
 				catalog_rel = { subsection = true }, image_rel = { ["http://opds-spec.org/image"] = true },
-				thumbnail_rel = { ["http://opds-spec.org/image/thumbnail"] = true }, sync = false, prefer_large_covers = false, navigation_thumbnails = false }
+				thumbnail_rel = { ["http://opds-spec.org/image/thumbnail"] = true }, sync = false }
 			for k, v in pairs(o or {}) do c[k] = v end; return c
 		end
 		local function titles(items) local out = {} for i, item in ipairs(items) do out[i] = item.text end; return out end
@@ -154,7 +154,6 @@ describe("feed", function()
 			{ type = "text/html", href = "https://library.example.org/web" } }, dune.acquisitions)
 		same({ "https://library.example.org/img/small.jpg", "https://library.example.org/img/small.jpg", true }, { dune.thumbnail, dune.cover_url, dune.lazy_load_cover })
 		same({ "Unknown", "Cee Contributor", "Saga", "3" }, { items[4].title, items[4].author, items[4].series, items[4].series_index }); is_nil(items[4].cover_url)
-		local en = Mapper.map(catalog, BASE, context({ language = "en", prefer_large_covers = true })); same({ "Dune", "https://library.example.org/img/large.jpg" }, { en[2].title, en[2].cover_url })
 		eq("Frank H", Mapper.map(catalog, BASE, context({ language = "fr" }))[2].author)
 		local sized = Mapper.map({ links = { { rel = "self", href = BASE } }, publications = {
 			{ metadata = { title = "Sized" }, links = { { rel = ACQ, href = "/x.epub", type = "application/epub+zip" } }, images = { { href = "big.jpg", width = 600, height = 800 }, { href = "small.jpg", width = 100, height = 100 } } },
@@ -171,10 +170,9 @@ describe("feed", function()
 				{ metadata = { title = "NavGroup" }, navigation = { { href = "/g/n1", title = "First" } } },
 				{ metadata = { title = "Shelf" }, publications = { { metadata = { title = "In Shelf" }, links = { { rel = ACQ, href = "/s.epub", type = "application/epub+zip" } } }, { metadata = { title = "In Shelf 2" } } } },
 				{ metadata = { title = "Broken" }, links = { { href = "" } } }, { metadata = { title = "Templated" }, links = { { href = "/t{?q}", templated = true } } } }, publications = { { metadata = { title = "Main" } } } }
-		local debug = {}; local group_items = Mapper.map(grouped, BASE, context(), function(...) debug[#debug + 1] = table.concat({ ... }, " ") end)
+		local group_items = Mapper.map(grouped, BASE, context())
 		same({ "Top", "Linked", "NavGroup - First", "Shelf", "Main" }, titles(group_items)); same({ BASE .. "#opdssync-group=3", "2" }, { group_items[4].url, group_items[4].mandatory })
 		same({ "https://library.example.org/linked", "https://library.example.org/g/n1", "https://library.example.org/top" }, { group_items[2].url, group_items[3].url, group_items[1].url })
-		local dtext = table.concat(debug, "\n"); match("Skipping OPDS 2.0 group without a link: Broken", dtext); match("Skipping OPDS 2.0 group without a link: Templated", dtext)
 		same({ 3, nil, nil }, { Mapper.shelfIndex(BASE .. "#opdssync-group=3"), Mapper.shelfIndex(BASE .. "#opdssync-group=x"), Mapper.shelfIndex(nil) })
 		local shelf_items = Mapper.map(grouped, BASE .. "#opdssync-group=3", context()); same({ "In Shelf", "In Shelf 2" }, titles(shelf_items)); same({}, shelf_items.hrefs)
 		same({ 0, 0 }, { #Mapper.map(grouped, BASE .. "#opdssync-group=1", context()), #Mapper.map(grouped, BASE .. "#opdssync-group=9", context()) })

@@ -30,10 +30,8 @@ local MAPPER_FIELDS = {
 }
 local function originFor(browser) return Headers.originKey(browser.root_catalog_url) or false end
 local function mapperContext(browser)
-	local settings = browser.settings or {}
 	local context = {
 		sync = browser.sync, basic_auth_origin = originFor(browser),
-		prefer_large_covers = settings.prefer_large_covers == true, navigation_thumbnails = settings.navigation_thumbnails ~= false,
 		username = browser.root_catalog_username, password = browser.root_catalog_password,
 	}
 	for __, key in ipairs(MAPPER_FIELDS) do context[key] = browser[key] end
@@ -82,39 +80,8 @@ function OPDSBrowser:init()
 	if Device:hasKeys() then self.key_events.Back, self.key_events.Close = { { Device.input.group.Back } }, { { "Home" } } end
 end
 function OPDSBrowser:onBack() return (self.paths and #self.paths > 0) and self:onReturn() or self:onClose() end
-function OPDSBrowser:_debugLog(...)
-	if self.settings and self.settings.debug_mode then require("logger").dbg("OPDS Sync", "Browser:", ...) end
-end
 function OPDSBrowser:markDirty()
 	if self._manager then self._manager.updated = true end
-end
-function OPDSBrowser:getSetting(key) return self.settings and self.settings[key] end
-function OPDSBrowser:saveSetting(key, value)
-	if self.settings then self.settings[key] = value end
-	if self._manager and self._manager.saveSetting then
-		self._manager:saveSetting(key, value)
-	elseif self._manager and self._manager.opds_settings then
-		self._manager.opds_settings:saveSetting(key, value)
-		self._manager.opds_settings:flush()
-	end
-	self:markDirty()
-end
-function OPDSBrowser:getDisplayMode() return (self.settings and self.settings.display_mode) or "list" end
-function OPDSBrowser:toggleViewMode()
-	self:cancelCatalogLoad()
-	local current = self:getDisplayMode()
-	local new_mode = current == "list" and "grid" or "list"
-	self:saveSetting("display_mode", new_mode)
-	self:_debugLog("Toggling view mode from", current, "to", new_mode)
-	UIManager:show(require("ui/widget/infomessage"):new { text = T(_("Switched to %1"), new_mode == "grid" and _("Grid View") or _("List View")), timeout = 1 })
-	local itemnumber = self:getFocusedItemNumber()
-	self:switchItemTable(self.catalog_title, self.item_table, itemnumber)
-	local page = self:getPageNumber(itemnumber)
-	local select_number = itemnumber - ((page - 1) * self.perpage)
-	if page ~= self.page or select_number ~= 1 then
-		self.page = page
-		self:updateItems(select_number)
-	end
 end
 function OPDSBrowser:getFocusedItemNumber()
 	local selected, first = self.selected, ((self.page or 1) - 1) * (self.perpage or 0) + 1
@@ -123,7 +90,7 @@ function OPDSBrowser:getFocusedItemNumber()
 	return ((self.page - 1) * self.perpage) + ((selected.y - 1) * columns) + selected.x
 end
 function OPDSBrowser:showOPDSMenu() UIManager:show(MenuBuilder.buildOPDSMenu(self)) end
-function OPDSBrowser:showCatalogMenu() UIManager:show(MenuBuilder.buildCatalogMenu(self, self.paths[#self.paths].url, MenuBuilder.hasCovers(self.item_table))) end
+function OPDSBrowser:showCatalogMenu() UIManager:show(MenuBuilder.buildCatalogMenu(self, self.paths[#self.paths].url)) end
 function OPDSBrowser:addEditCatalog(item) showKeyboard(MenuBuilder.buildCatalogEditDialog(self, item)) end
 function OPDSBrowser:addSubCatalog(item_url) showKeyboard(MenuBuilder.buildSubCatalogDialog(self, item_url)) end
 function OPDSBrowser:editCatalogFromInput(fields, item, no_refresh)
@@ -154,7 +121,6 @@ function OPDSBrowser:onCloseWidget()
 end
 function OPDSBrowser:loadCatalog(item_url, context, callback)
 	self:cancelCatalogLoad()
-	require("cover_loader").stopPrefetch(self)
 	local job = {}
 	self._catalog_job = job
 	job.worker = Loader.start(item_url, context, function(packet, cancelled)

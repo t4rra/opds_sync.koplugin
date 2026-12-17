@@ -111,7 +111,6 @@ function BookInfoDialog.showDownloadOptionsDialog(browser, item)
 end
 function BookInfoDialog.build(browser, item)
 	CoverLoader.defer(browser)
-	CoverLoader.stopPrefetch(browser)
 	local dialog, cover_batch, halt_cover_loading, dialog_closed = nil, nil, nil, false
 	browser._custom_filename = browser._custom_filename or UIUtils.defaultFilename(item)
 	local downloadable, format_labels = {}, {}
@@ -160,10 +159,8 @@ function BookInfoDialog.build(browser, item)
 					UIManager:setDirty(dialog, "ui")
 				end
 			end
-			local settings = browser.settings or {}
 			cover_batch, halt_cover_loading = Covers.loadImages({ cover_link }, function(_, content) updateCover(content) end, browser.root_catalog_username,
-				browser.root_catalog_password, settings.cover_cache_enabled ~= false, settings.cover_cache_max_mb, settings.cover_cache_ttl_minutes,
-				settings.cover_parallel_downloads ~= false, browser.root_catalog_url or false)
+				browser.root_catalog_password, browser.root_catalog_url or false)
 		end
 	end
 	local face = Font:getFace("x_smallinfofont")

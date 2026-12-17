@@ -5,7 +5,6 @@ local Dispatcher = require("dispatcher")
 local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -44,20 +43,6 @@ function OPDS:init()
 	self.ui.menu:registerToMainMenu(self)
 end
 
-function OPDS:getCoverHeightRatio()
-	return self.settings.cover_height_ratio or Settings.DEFAULTS.cover_height_ratio
-end
-
-function OPDS:setCoverHeightRatio(ratio, preset_name)
-	self.settings.cover_height_ratio = ratio
-	self.settings.cover_size_preset = preset_name or "Custom"
-	self.opds_settings:flush()
-end
-
-function OPDS:getCurrentPresetName()
-	return self.settings.cover_size_preset or "Regular"
-end
-
 function OPDS:saveSetting(key, value)
 	self.settings[key] = value
 	self.opds_settings:flush()
@@ -65,37 +50,6 @@ end
 
 function OPDS:getSetting(key)
 	return self.settings[key]
-end
-
-function OPDS:getAvailableFonts()
-	local fonts = {
-		{ name = "Default UI (Noto Sans)", value = "smallinfofont" },
-		{ name = "Alternative UI", value = "infofont" },
-	}
-	local seen, extensions = {}, { ttf = true, otf = true, ttc = true }
-	local function scan(dir, nested)
-		local ok, iter, state = pcall(lfs.dir, dir)
-		if not ok then return end
-		for entry in iter, state do
-			local path = dir .. "/" .. entry
-			local mode = entry ~= "." and entry ~= ".." and lfs.attributes(path, "mode")
-			if mode == "directory" and not nested then
-				scan(path, true)
-			elseif mode == "file" then
-				local base, ext = entry:match("^(.+)%.([^.]+)$")
-				if base and extensions[ext:lower()] and not seen[base] then
-					seen[base] = true
-					fonts[#fonts + 1] = { name = base:gsub("[-_]", " "), value = base }
-				end
-			end
-		end
-	end
-	scan("./fonts", false)
-	scan(DataStorage:getDataDir() .. "/fonts", false)
-	table.sort(fonts, function(a, b)
-		return a.name < b.name
-	end)
-	return fonts
 end
 
 function OPDS:onDispatcherRegisterActions()
@@ -149,14 +103,6 @@ function OPDS:addToMainMenu(menu_items)
 		sorting_hint = "search",
 		sub_item_table = SettingsMenu.create(self),
 	}
-end
-
-for name, handler in pairs(SettingsMenu) do
-	if name ~= "create" then
-		OPDS[name] = function(self, ...)
-			return handler(self, ...)
-		end
-	end
 end
 
 function OPDS:onShowOPDSSyncCatalog()

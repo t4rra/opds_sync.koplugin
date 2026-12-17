@@ -42,28 +42,28 @@ local BookInfoDialog = {}
 local COVER_EVENTS = { onKeyPress = true, onKeyRepeat = true, onGesture = true, onFocusMove = true }
 local function closeInfo(browser) UIManager:close(browser.book_info_dialog) end
 local function button(text, callback) return { text = text, callback = callback } end
-local function closeAndDownload(browser, item, dl, add_to_queue)
+local function closeAndDownload(browser, item, dl)
 	local filename = browser._custom_filename
 	closeInfo(browser)
-	DownloadDialogs.download(browser, item, filename, dl.acquisition, dl.filetype, add_to_queue)
+	DownloadDialogs.download(browser, item, filename, dl.acquisition, dl.filetype)
 end
 local function fullCover(browser, cover_link)
 	if not cover_link then return end
 	CoverViewer.show(cover_link, browser.root_catalog_username, browser.root_catalog_password, browser.root_catalog_url or false)
 end
-local function showFormatSelectionDialog(browser, item, downloadable, add_to_queue, parent_dialog)
+local function showFormatSelectionDialog(browser, item, downloadable)
 	local buttons = {}
 	for __, dl in ipairs(downloadable) do
 		buttons[#buttons + 1] = { button(url.unescape(dl.acquisition.title or string.upper(dl.filetype)), function()
 			local filename = browser._custom_filename
 			UIManager:close(browser.format_dialog)
 			closeInfo(browser)
-			DownloadDialogs.download(browser, item, filename, dl.acquisition, dl.filetype, add_to_queue)
+			DownloadDialogs.download(browser, item, filename, dl.acquisition, dl.filetype)
 		end) }
 	end
 	buttons[#buttons + 1] = {}
 	buttons[#buttons + 1] = { button(_("Cancel"), function() UIManager:close(browser.format_dialog) end) }
-	browser.format_dialog = ButtonDialog:new { title = add_to_queue and _("Select format to queue") or _("Select format to download"), buttons = buttons }
+	browser.format_dialog = ButtonDialog:new { title = _("Select format to download"), buttons = buttons }
 	UIManager:show(browser.format_dialog)
 end
 function BookInfoDialog.showDownloadOptionsDialog(browser, item)
@@ -203,14 +203,10 @@ function BookInfoDialog.build(browser, item)
 		if #downloadable == 1 then
 			local dl = downloadable[1]
 			local download_text = ICONS.DOWNLOAD .. " " .. _("Download") .. " (" .. string.upper(dl.filetype) .. ")"
-			action_row[1] = button(download_text, function() closeAndDownload(browser, item, dl, false) end)
-			action_row[2] = button("+ " .. _("Queue"), function() closeAndDownload(browser, item, dl, true) end)
+			action_row[1] = button(download_text, function() closeAndDownload(browser, item, dl) end)
 		else
 			action_row[1] = button(ICONS.DOWNLOAD .. " " .. _("Download…"), function()
-				showFormatSelectionDialog(browser, item, downloadable, false, browser.book_info_dialog)
-			end)
-			action_row[2] = button("+ " .. _("Queue…"), function()
-				showFormatSelectionDialog(browser, item, downloadable, true, browser.book_info_dialog)
+				showFormatSelectionDialog(browser, item, downloadable)
 			end)
 		end
 		buttons_table[#buttons_table + 1] = action_row

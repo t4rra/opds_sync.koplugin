@@ -2,10 +2,8 @@ local Device = require("device")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local _ = require("gettext")
-local T = require("ffi/util").template
 local OPDSCoverMenu = require("ui.menus")
 local MenuBuilder = require("ui.menu_builder")
-local DownloadDialogs = require("ui.download_dialogs")
 local Catalog = require("catalog")
 local Fetch = require("feed.fetch")
 local Loader = require("feed.loader")
@@ -73,7 +71,7 @@ local OPDSBrowser = OPDSCoverMenu:extend {
 function OPDSBrowser:init()
 	self:cancelCatalogLoad()
 	require("net.http").setCatalogs(self.servers)
-	self.item_table = Catalog.rootItems(self.servers, self.downloads)
+	self.item_table = Catalog.rootItems(self.servers)
 	self.catalog_title, self.title_bar_left_icon, self.title_bar_right_icon = nil, ICON_MENU, nil
 	self.onLeftButtonTap = function() self:showOPDSMenu() end
 	OPDSCoverMenu.init(self)
@@ -147,12 +145,6 @@ function OPDSBrowser:appendCatalog(item_url, done)
 		if done then done(appended == true, cancelled) end
 	end)
 end
-function OPDSBrowser:showDownloads(item)
-	local filename = self:getFileName(item)
-	local function createTitle(path, file) return T(_("Download folder:\n%1\n\nDownload filename:\n%2\n\nDownload file type:"), require("ui/bidi").dirpath(path), file or _("<server filename>")) end
-	self.download_dialog = DownloadDialogs.buildDownloadDialog(self, item, filename, createTitle)
-	UIManager:show(self.download_dialog)
-end
 function OPDSBrowser:getLocalDownloadPath(filename, filetype, remote_url) return Downloads.localPath(self, filename, filetype, remote_url) end
 function OPDSBrowser:onMenuSelect(item)
 	self:cancelCatalogLoad()
@@ -162,9 +154,6 @@ function OPDSBrowser:onMenuSelect(item)
 	end
 	if acquisitions and acquisitions[1] then
 		UIManager:show(require("ui.book_info").build(self, item))
-	elseif #self.paths == 0 and item.idx == 1 then
-		if #self.downloads > 0 then self:showDownloadList() end
-		return true
 	else
 		self:openCatalog(item)
 	end
@@ -184,7 +173,7 @@ function OPDSBrowser:openCatalog(item)
 	end)
 end
 function OPDSBrowser:onMenuHold(item)
-	if #self.paths > 0 or item.idx == 1 then return true end
+	if #self.paths > 0 then return true end
 	local dialog
 	local function closeThen(action)
 		return function()
@@ -269,34 +258,6 @@ function OPDSBrowser:onGotoPage(page)
 	end
 	return OPDSCoverMenu.onGotoPage(self, page)
 end
-function OPDSBrowser:showDownloadList()
-	self.download_list = require("ui/widget/menu"):new {
-		covers_fullscreen = true, is_borderless = true, is_popout = false, title_bar_fm_style = true,
-		onMenuSelect = self.showDownloadListItemDialog, _manager = self, title_bar_left_icon = "appbar.menu", onLeftButtonTap = self.showDownloadListMenu,
-	}
-	self.download_list.close_callback = function()
-		UIManager:close(self.download_list)
-		self.download_list = nil
-		if self.download_list_updated then
-			self.download_list_updated = nil
-			self.item_table[1].mandatory = #self.downloads
-			self:updateItems(1, true)
-		end
-	end
-	self:updateDownloadListItemTable()
-	UIManager:show(self.download_list)
-end
-function OPDSBrowser:showDownloadListMenu() UIManager:show(DownloadDialogs.buildDownloadListMenu(self)) end
-function OPDSBrowser:updateDownloadListItemTable(item_table)
-	if not item_table then
-		item_table = {}
-		for i, item in ipairs(self.downloads) do item_table[i] = { text = item.file:gsub(".*/", ""), mandatory = item.catalog } end
-	end
-	if self.download_list then self.download_list:switchItemTable(T(_("Downloads (%1)"), #item_table), item_table) end
-end
-function OPDSBrowser:confirmDownloadDownloadList() UIManager:show(DownloadDialogs.buildDownloadAllConfirmation(self)) end
-function OPDSBrowser:confirmClearDownloadList() UIManager:show(DownloadDialogs.buildClearQueueConfirmation(self)) end
-function OPDSBrowser:showDownloadListItemDialog(item) return DownloadDialogs.buildDownloadListItemDialog(self, item) end
 function OPDSBrowser:setSyncDir() require("sync").showSyncDirChooser(self) end
 function OPDSBrowser:getFileName(item)
 	local original = require("util").replaceAllInvalidChars(item.author and (item.author .. " - " .. item.title) or item.title)

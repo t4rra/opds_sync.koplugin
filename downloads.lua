@@ -1,4 +1,4 @@
--- File downloads, download queue and sync batches for OPDS Sync.
+-- File downloads and sync batches for OPDS Sync.
 local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
@@ -16,11 +16,9 @@ local socketutil = require("socketutil")
 local url = require("socket.url")
 local util = require("util")
 local _ = require("gettext")
-local N_ = _.ngettext
 local T = FFIUtil.template
 local Http = require("net.http")
 local File = require("lib.file")
-local Headers = require("lib.headers")
 local Downloads = {}
 local PROGRESS_REPORT_STEP = 256 * 1024
 local MAX_PARALLEL = 3
@@ -592,47 +590,6 @@ local function runDownloads(browser, tasks, total, label)
 	return completed_seq, downloaded_seq
 end
 
-local function finishDownloadList(browser, downloaded)
-	for file in pairs(downloaded or {}) do
-		invalidateBookInfoCache(file)
-	end
-	local dl_count = #browser.downloads
-	for i = dl_count, 1, -1 do
-		local item = browser.downloads[i]
-		if downloaded and downloaded[item.file] then
-			table.remove(browser.downloads, i)
-		else
-			local attr = lfs.attributes(item.file)
-			if attr and attr.size > 0 then
-				table.remove(browser.downloads, i)
-			elseif attr then
-				os.remove(item.file)
-			end
-		end
-	end
-	dl_count = dl_count - #browser.downloads
-	if dl_count > 0 then
-		browser:updateDownloadListItemTable()
-		browser.download_list_updated = true
-		markDirty(browser)
-		UIManager:show(InfoMessage:new { text = T(N_("1 book downloaded", "%1 books downloaded", dl_count), dl_count) })
-	end
-	return dl_count
-end
-
-function Downloads.downloadQueue(browser)
-	for _, item in ipairs(browser.downloads) do
-		if not item.basic_auth_origin and (item.username or item.password) then
-			UIManager:show(InfoMessage:new { text = _("Some queued downloads have no saved catalog origin. Their username and password will not be sent. If authentication is required, remove these entries and add them again from their catalog.") })
-			break
-		end
-	end
-	local tasks = {}
-	for index, item in ipairs(browser.downloads) do tasks[index] = makeTask(index, item, item.basic_auth_origin or false) end
-	local __, downloaded = runDownloads(browser, tasks, #browser.downloads, _("Downloading… (tap to cancel)"))
-	return finishDownloadList(browser, downloaded)
-end
-
 local function finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list)
 	for file in pairs(downloaded or {}) do
 		invalidateBookInfoCache(file)
@@ -678,22 +635,5 @@ function Downloads.downloadPendingSyncs(browser, dl_list)
 	end
 	local completed, downloaded = runDownloads(browser, tasks, progress_total, _("Downloading… (tap to cancel)"))
 	finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list)
-end
-
-function Downloads.addToQueue(browser, download_item)
-	download_item.basic_auth_origin = Headers.originKey(browser.root_catalog_url) or false
-	table.insert(browser.downloads, download_item)
-	markDirty(browser)
-end
-
-function Downloads.removeFromQueue(browser, index)
-	table.remove(browser.downloads, index)
-	markDirty(browser)
-end
-
-function Downloads.clearQueue(browser)
-	for i = #browser.downloads, 1, -1 do browser.downloads[i] = nil end
-	browser.download_list_updated = true
-	markDirty(browser)
 end
 return Downloads

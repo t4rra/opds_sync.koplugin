@@ -13,8 +13,8 @@ function Catalog.buildRootEntry(server)
 	}
 end
 
-function Catalog.rootItems(servers, downloads)
-	local item_table = { { text = _("Downloads"), mandatory = #(downloads or {}) } }
+function Catalog.rootItems(servers)
+	local item_table = {}
 	for _, server in ipairs(servers or {}) do
 		item_table[#item_table + 1] = Catalog.buildRootEntry(server)
 	end
@@ -32,12 +32,12 @@ function Catalog.edit(servers, item_table, fields, item, no_refresh)
 		headers = headers and #headers > 0 and headers or nil,
 		mirror = fields[7] == true or nil,
 	}
-	local index = item and item.idx or #servers + 2
+	local index = item and item.idx or #servers + 1
 	if item then
-		local old = servers[index - 1]
+		local old = servers[index]
 		if old and old.url == server.url then server.last_download = old.last_download end
 	end
-	servers[index - 1] = server
+	servers[index] = server
 	local entry = Catalog.buildRootEntry(server)
 	item_table[index] = entry
 	if item then entry.idx = index end
@@ -45,7 +45,7 @@ function Catalog.edit(servers, item_table, fields, item, no_refresh)
 end
 
 function Catalog.delete(servers, item_table, item)
-	table.remove(servers, item.idx - 1)
+	table.remove(servers, item.idx)
 	table.remove(item_table, item.idx)
 	return item_table
 end

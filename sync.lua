@@ -38,7 +38,7 @@ function Sync.checkAndStartSync(browser, server_idx)
 	if not browser.settings.sync_dir then
 		return showInfo(_("Please choose a folder for sync downloads first.\n\nOpen the menu at the top left of the list of catalogs and tap \"Set sync folder\"."))
 	end
-	local server = server_idx and browser.servers[server_idx - 1]
+	local server = server_idx and browser.servers[server_idx]
 	if not server then
 		return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
 	end

@@ -30,8 +30,8 @@ function OPDS:init()
 	self.settings_manager, self.opds_settings, self.settings = manager, manager.storage, manager.data
 	manager:initializeDefaults()
 	self.updated = manager.is_first_run or nil
-	-- Raw catalog, queue and pending-sync keys share the flat settings table so edits flush with it.
-	local defaults = { servers = {}, downloads = {}, pending_syncs = {} }
+	-- Raw catalog and pending-sync keys share the flat settings table so edits flush with it.
+	local defaults = { servers = {}, pending_syncs = {} }
 	for key, default in pairs(defaults) do
 		local value = self.opds_settings:readSetting(key)
 		if value == nil then
@@ -66,7 +66,6 @@ end
 function OPDS:_createBrowserInstance()
 	return OPDSBrowser:new {
 		servers = self.servers,
-		downloads = self.downloads,
 		settings = self.settings,
 		pending_syncs = self.pending_syncs,
 		title = _("OPDS Sync Catalog"),
@@ -81,9 +80,6 @@ function OPDS:_createBrowserInstance()
 		close_callback = function()
 			local browser = self.opds_browser
 			if browser then
-				if browser.download_list then
-					browser.download_list.close_callback()
-				end
 				UIManager:close(browser)
 			end
 			self.opds_browser = nil

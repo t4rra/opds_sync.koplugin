@@ -5,7 +5,6 @@ local Parser = require("feed.parser")
 local Http = require("net.http")
 local RequestHeaders = require("lib.headers")
 local Url = require("lib.url")
-local File = require("lib.file")
 
 local CATALOG_ACCEPT = "application/opds+json, application/atom+xml;profile=opds-catalog, */*"
 local CACHE_SLOTS = 20
@@ -149,17 +148,6 @@ function FeedFetch.parseFeed(item_url, username, password, state, basic_auth_ori
 	end
 	local parsed = Parser.parse(feed, content_type)
 	return parsed
-end
-
-function FeedFetch.getServerFileName(item_url, filetype, username, password, basic_auth_origin)
-	local DocumentRegistry = require("document/documentregistry")
-	local headers = FeedFetch.fetchFeed(item_url, true, username, password, nil, nil, basic_auth_origin) or {}
-	local filename = Url.parseContentDisposition(headers["content-disposition"])
-	local from_location = headers.location and Url.extractFilename(headers.location)
-	filename = filename or (from_location ~= "" and from_location) or Url.extractFilename(item_url)
-	return File.ensureExtension(filename, filetype, function(suffix)
-		return DocumentRegistry:hasProvider("dummy." .. suffix)
-	end)
 end
 
 function FeedFetch.genItemTableFromURL(

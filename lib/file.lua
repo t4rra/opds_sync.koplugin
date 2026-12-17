@@ -11,13 +11,6 @@ local MIME_EXTENSIONS = {
 	["application/x-cb7"] = "cb7",
 }
 
-function File.ensureExtension(filename, filetype, is_known)
-	if not filename or not filetype then return filename end
-	local suffix = util.getFileNameSuffix(filename)
-	if suffix ~= "" and not (is_known and not is_known(suffix)) then return filename end
-	return filename .. "." .. filetype:lower()
-end
-
 function File.mimeExtension(mimetype, registry)
 	local base = type(mimetype) == "string" and mimetype:match("^%s*([^;%s]+)")
 	if not base then return nil end

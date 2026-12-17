@@ -101,7 +101,6 @@ function OPDSBrowser:deleteCatalog(item)
 	self:switchItemTable(nil, self.item_table, -1)
 	self:markDirty()
 end
-function OPDSBrowser:getServerFileName(item_url, filetype) return Fetch.getServerFileName(item_url, filetype, self.root_catalog_username, self.root_catalog_password, originFor(self)) end
 function OPDSBrowser:genItemTableFromURL(item_url)
 	local packet = Loader.prepare(item_url, mapperContext(self))
 	if packet.state then Fetch.applyRequestState(packet.state) end
@@ -145,7 +144,7 @@ function OPDSBrowser:appendCatalog(item_url, done)
 		if done then done(appended == true, cancelled) end
 	end)
 end
-function OPDSBrowser:getLocalDownloadPath(filename, filetype, remote_url) return Downloads.localPath(self, filename, filetype, remote_url) end
+function OPDSBrowser:getLocalDownloadPath(filename, filetype) return Downloads.localPath(self, filename, filetype) end
 function OPDSBrowser:onMenuSelect(item)
 	self:cancelCatalogLoad()
 	local acquisitions = item.acquisitions

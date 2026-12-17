@@ -42,6 +42,9 @@ function Sync.checkAndStartSync(browser, server_idx)
 	if not server then
 		return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
 	end
+	if not (server.sync or server.mirror) then
+		return showInfo(_("This catalog is not set to sync.\n\nLong-press it, tap Edit and tick “Sync catalog”."))
+	end
 	browser.sync, browser.mirror_results, browser.sync_report = true, {}, nil
 	local info = InfoMessage:new { text = _("Synchronizing lists…") }
 	UIManager:show(info)
@@ -93,7 +96,7 @@ function Sync.fillPendingSyncs(browser, server)
 			if i == 1 and j == 1 then new_last_download = link.href end
 			local filetype = Downloads.getFiletype(link)
 			if filetype then
-				local file = browser:getLocalDownloadPath(browser:getFileName(entry), filetype, link.href)
+				local file = browser:getLocalDownloadPath(browser:getFileName(entry), filetype)
 				queuePending(browser, file, link.href, server, entry, item)
 				break
 			end
@@ -115,7 +118,7 @@ function Sync.fillMirrorPendingSyncs(browser, server)
 		local d = desired_map[identity]
 		local filetype = Downloads.getFiletype(d.link)
 		if filetype then
-			local target = browser:getLocalDownloadPath(browser:getFileName(d.entry), filetype, d.link.href)
+			local target = browser:getLocalDownloadPath(browser:getFileName(d.entry), filetype)
 			full[identity], desired[identity] = { entry = d.entry, link = d.link, file = target }, true
 		end
 	end

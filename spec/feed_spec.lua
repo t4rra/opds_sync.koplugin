@@ -77,7 +77,7 @@ describe("feed", function()
 		same({ series_index = "2a" }, Entry.getMetadata({ series_index = " 2a " }))
 	end)
 
-	it("catalog validates URLs, builds root entries/items, edits checkpoints and deletes/finds", function()
+	it("catalog validates URLs, builds root entries/items, edits checkpoints and deletes", function()
 		local Catalog = fresh("catalog")
 		local function numbered(menu) for i, e in ipairs(menu) do e.idx = i end; return menu end
 		local function fields(o)
@@ -111,8 +111,18 @@ describe("feed", function()
 		is_false(select(3, Catalog.edit(servers, menu, fields(), menu[1], true)))
 		servers = { { title = "A", url = "http://a.example/opds" }, { title = "B", url = "http://b.example/opds" }, { title = "C", url = "http://c.example/opds" } }
 		menu = numbered(Catalog.rootItems(servers)); same(menu, Catalog.delete(servers, menu, menu[3])); same({ "A", "B", "A", "B" }, { servers[1].title, servers[2].title, menu[1].text, menu[2].text }); is_nil(menu[3])
-		local first = { title = "Same", url = "http://same.example/opds" }; local found, index = Catalog.findByUrl({ first, { title = "Same", url = "http://same.example/opds" } }, "http://same.example/opds")
-		same({ first, 1 }, { found, index }); is_nil(Catalog.findByUrl({ first }, "http://same.example/opds/")); Catalog.updateField(first, "sync", true); is_true(first.sync)
+		local first = { title = "Same", url = "http://same.example/opds" }; Catalog.updateField(first, "sync", true); is_true(first.sync)
+	end)
+
+	it("catalog adding a subcatalog without refresh leaves the current item table untouched", function()
+		local Catalog = fresh("catalog")
+		local servers = { { title = "Shelf", url = "http://shelf.example/opds" } }
+		local item_table = { { text = "Book", url = "http://shelf.example/opds/book/1" } }
+		local idx, itemnumber, refresh = Catalog.edit(servers, item_table, { "Sub", "sub.example/opds" }, nil, true)
+		same({ 2, 2, false }, { idx, itemnumber, refresh })
+		same({ "Sub", "http://sub.example/opds" }, { servers[2].title, servers[2].url })
+		same({ { text = "Book", url = "http://shelf.example/opds/book/1" } }, item_table)
+		is_nil(item_table[2])
 	end)
 
 	it("opds2 maps localized publications, acquisitions, images, groups and shelves", function()

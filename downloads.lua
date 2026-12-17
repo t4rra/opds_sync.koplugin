@@ -140,9 +140,9 @@ function Downloads.currentDir(browser)
 		or Device.home_dir or G_reader_settings:readSetting("lastdir")
 end
 
-function Downloads.localPath(browser, filename, filetype, remote_url)
+function Downloads.localPath(browser, filename, filetype)
 	local download_dir = Downloads.currentDir(browser)
-	filename = filename and (filename .. "." .. filetype:lower()) or browser:getServerFileName(remote_url, filetype)
+	filename = filename .. "." .. filetype:lower()
 	filename = File.sanitize(filename, download_dir)
 	filename = (download_dir ~= "/" and download_dir or "") .. "/" .. filename
 	return File.fixUtf8(filename, "_")

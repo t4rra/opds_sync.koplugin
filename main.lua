@@ -112,10 +112,10 @@ function OPDS:showFileDownloadedDialog(file)
 		text = T(_("File saved to:\n%1\nWould you like to read the downloaded book now?"), BD.filepath(file)),
 		ok_text = _("Read now"),
 		ok_callback = function()
-			self.last_downloaded_file = nil
 			if self.opds_browser then
 				self.opds_browser.close_callback()
 			end
+			self.last_downloaded_file = nil
 			if self.ui.document then
 				self.ui:switchDocument(file)
 			else

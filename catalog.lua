@@ -38,9 +38,11 @@ function Catalog.edit(servers, item_table, fields, item, no_refresh)
 		if old and old.url == server.url then server.last_download = old.last_download end
 	end
 	servers[index] = server
-	local entry = Catalog.buildRootEntry(server)
-	item_table[index] = entry
-	if item then entry.idx = index end
+	if not no_refresh then
+		local entry = Catalog.buildRootEntry(server)
+		item_table[index] = entry
+		if item then entry.idx = index end
+	end
 	return index, item and -1 or index, not no_refresh
 end
 
@@ -52,16 +54,6 @@ end
 
 function Catalog.updateField(server, name, value)
 	server[name] = value
-end
-
-local function findBy(servers, matches)
-	for index, server in ipairs(servers or {}) do
-		if matches(server) then return server, index end
-	end
-end
-
-function Catalog.findByUrl(servers, catalog_url)
-	return findBy(servers, function(server) return server.url == catalog_url end)
 end
 
 function Catalog.validateUrl(catalog_url)

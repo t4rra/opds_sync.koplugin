@@ -75,11 +75,11 @@ describe("downloads pure helpers", function()
 	after_each(helper.reset)
 
 	it("builds local paths and derives file extensions from href/MIME", function()
-		local sync_browser = { sync = true, settings = { sync_dir = "/sync" }, getServerFileName = function() return "should-not-be-used.epub" end }
-		eq("/sync/Dune.epub", Downloads.localPath(sync_browser, "Dune", "EPUB", "https://x/book")); eq("/sync/AC_DC.epub", Downloads.localPath(sync_browser, "AC/DC", "epub", "https://x/book"))
-		local asked; local browser = { sync = false, settings = {}, getServerFileName = function(_, url, filetype) asked = { url, filetype }; return "Server Name.epub" end }
-		eq("/books/Dune.epub", Downloads.localPath(browser, "Dune", "EPUB", "https://x/book")); eq("/books/Server Name.epub", Downloads.localPath(browser, nil, "epub", "https://x/book")); same({ "https://x/book", "epub" }, asked)
-		helper.global("G_reader_settings", { readSetting = function(_, key) if key == "download_dir" then return "/" end end }); eq("/Dune.epub", Downloads.localPath(browser, "Dune", "epub", "https://x/book"))
+		local sync_browser = { sync = true, settings = { sync_dir = "/sync" } }
+		eq("/sync/Dune.epub", Downloads.localPath(sync_browser, "Dune", "EPUB")); eq("/sync/AC_DC.epub", Downloads.localPath(sync_browser, "AC/DC", "epub"))
+		local browser = { sync = false, settings = {} }
+		eq("/books/Dune.epub", Downloads.localPath(browser, "Dune", "EPUB"))
+		helper.global("G_reader_settings", { readSetting = function(_, key) if key == "download_dir" then return "/" end end }); eq("/Dune.epub", Downloads.localPath(browser, "Dune", "epub"))
 		eq("epub", Downloads.getFiletype({ href = "https://x/dune.epub", type = "application/pdf" })); eq("pdf", Downloads.getFiletype({ href = "https://x/download/42", type = "application/pdf" }))
 		eq("cbr", Downloads.getFiletype({ href = "https://x/download/42", type = "application/x-cbr" })); is_nil(Downloads.getFiletype({ href = "https://x/download/42", type = "application/zip" }))
 	end)

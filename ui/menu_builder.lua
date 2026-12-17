@@ -5,14 +5,11 @@ local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
-local url = require("socket.url")
-local util = require("util")
 local _ = require("gettext")
 local T = ffiUtil.template
 local Catalog = require("catalog")
 local Http = require("net.http")
 local RequestHeaders = require("lib.headers")
-local UrlUtils = require("lib.url")
 local UIUtils = require("ui.utils")
 local ICONS = require("settings").ICONS
 
@@ -51,32 +48,6 @@ function OPDSMenuBuilder.buildOPDSMenu(browser)
 			actionRow(_("Set file types to sync"), function() browser:setSyncFiletypes() end),
 		},
 	}
-	return dialog
-end
-function OPDSMenuBuilder.buildFacetMenu(browser, catalog_url, has_covers)
-	local buttons, dialog = {}, nil
-	local function getDialog() return dialog end
-	if has_covers then
-		buttons[#buttons + 1] = viewToggleRow(browser, getDialog)
-		buttons[#buttons + 1] = {}
-	end
-	buttons[#buttons + 1] = addCatalogRow(browser, getDialog, catalog_url)
-	buttons[#buttons + 1] = {}
-	if browser.search_url then
-		buttons[#buttons + 1] = closeRow(getDialog, ICONS.SEARCH .. " " .. _("Search"), function() browser:searchCatalog(browser.search_url) end)
-		buttons[#buttons + 1] = {}
-	end
-	for group_name, facets in ffiUtil.orderedPairs(browser.facet_groups or {}) do
-		buttons[#buttons + 1] = { { text = ICONS.FILTER .. " " .. group_name, enabled = false, align = "left" } }
-		for __, link in ipairs(facets) do
-			local facet_text = link.title
-			if link["thr:count"] then facet_text = T(_("%1 (%2)"), facet_text, link["thr:count"]) end
-			if link["opds:activeFacet"] == "true" then facet_text = "✓ " .. facet_text end
-			buttons[#buttons + 1] = closeRow(getDialog, facet_text, function() browser:updateCatalog(url.absolute(catalog_url, link.href)) end)
-		end
-		buttons[#buttons + 1] = {}
-	end
-	dialog = ButtonDialog:new { buttons = buttons, shrink_unneeded_width = true, anchor = anchorFor(browser) }
 	return dialog
 end
 function OPDSMenuBuilder.buildCatalogMenu(browser, catalog_url, has_covers)
@@ -187,13 +158,6 @@ function OPDSMenuBuilder.buildSubCatalogDialog(browser, item_url)
 			local username, password = Http.basicCredentialsFor(item_url, browser.root_catalog_url, browser.root_catalog_username, browser.root_catalog_password)
 			browser:editCatalogFromInput({ name, item_url, username, password, browser.root_catalog_raw_names, nil, Http.customHeadersFor(item_url) }, nil, true)
 		end
-	end)
-end
-function OPDSMenuBuilder.buildSearchDialog(browser, item_url)
-	return confirmInputDialog(_("Search OPDS catalog"), { input_hint = _("Alexandre Dumas"), description = _("%s in url will be replaced by your input") }, _("Search"), function(dialog)
-		UIManager:close(dialog)
-		browser.catalog_title = _("Search results")
-		browser:updateCatalog(UrlUtils.buildSearchUrl(item_url, util.urlEncode(dialog:getInputText())))
 	end)
 end
 function OPDSMenuBuilder.hasCovers(item_table)

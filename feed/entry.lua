@@ -177,11 +177,4 @@ function Entry.selectCover(item, context, title, debug_callback)
 	item.lazy_load_cover = true
 end
 
-function Entry.getSearchTemplate(href, context, debug_callback)
-	return require("feed.fetch").getSearchTemplate(
-		href, context.search_template_type, context.username, context.password,
-		debug_callback, context.fetch_state, context.basic_auth_origin or false
-	)
-end
-
 return Entry

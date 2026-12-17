@@ -251,7 +251,7 @@ end
 
 function Opds2.map(catalog, item_url, context, debug_callback)
 	local items = {}
-	if type(catalog) ~= "table" then return items, nil, nil end
+	if type(catalog) ~= "table" then return items end
 	local language = context.language or uiLanguage()
 	local shelf = Opds2.shelfIndex(item_url)
 	item_url = UrlUtils.stripFragment(item_url)
@@ -266,24 +266,10 @@ function Opds2.map(catalog, item_url, context, debug_callback)
 	local function build_href(href)
 		return UrlUtils.buildAbsolute(base, href)
 	end
-	local facet_groups, hrefs, search_url, has_opensearch = {}, {}, nil, false
+	local hrefs = {}
 	for _, link in ipairs(list(catalog.links)) do
-		if isLink(link) then
-			local rels = relSet(link.rel)
-			if rels.search and not context.sync then
-				if type(link.type) == "string" and link.type:find(context.search_type) then
-					local template = Entry.getSearchTemplate(build_href(link.href), context, debug_callback)
-					if template then
-						search_url = build_href(template)
-						has_opensearch = true
-					end
-				elseif isTemplated(link) and not has_opensearch then
-					local templated = UriTemplate.toSearchUrl(link.href)
-					if templated then search_url = build_href(templated) end
-				end
-			elseif not rels.search and not isTemplated(link) then
-				for rel in pairs(rels) do hrefs[rel] = build_href(link.href) end
-			end
+		if isLink(link) and not isTemplated(link) then
+			for rel in pairs(relSet(link.rel)) do hrefs[rel] = build_href(link.href) end
 		end
 	end
 	items.hrefs = hrefs
@@ -298,31 +284,15 @@ function Opds2.map(catalog, item_url, context, debug_callback)
 		local group = list(catalog.groups)[shelf]
 		if isShelf(group, language) then addPublications(group.publications)
 		elseif debug_callback then debug_callback("The feed has no OPDS 2.0 shelf", shelf) end
-		return items, nil, search_url
-	end
-	local function addFacet(group_name, link)
-		group_name = group_name or _("Filters")
-		local href = build_href(link.href)
-		local count = type(link.properties) == "table" and tonumber(link.properties.numberOfItems)
-		local group = facet_groups[group_name] or {}
-		facet_groups[group_name] = group
-		group[#group + 1] = {
-			title = localized(link.title, language) or _("Unknown"), href = href,
-			["thr:count"] = count and string.format("%d", count) or nil,
-			["opds:activeFacet"] = (relSet(link.rel).self or href == item_url) and "true" or nil,
-		}
+		return items
 	end
 	local function addNavigation(links, group_title)
 		for _, link in ipairs(list(links)) do
-			if isLink(link) and not isTemplated(link) then
-				local rels = relSet(link.rel)
-				if rels[context.facet_rel] and not context.sync then
-					addFacet(group_title, link)
-				elseif not rels[context.facet_rel] and not rels.self then
-					local title = localized(link.title, language) or _("Unknown")
-					local folder_title = group_title and (group_title .. " - " .. title) or title
-					items[#items + 1] = folderItem(folder_title, build_href(link.href))
-				end
+			if isLink(link) and not isTemplated(link) and not relSet(link.rel).self
+				and not relSet(link.rel)["http://opds-spec.org/facet"] then
+				local title = localized(link.title, language) or _("Unknown")
+				local folder_title = group_title and (group_title .. " - " .. title) or title
+				items[#items + 1] = folderItem(folder_title, build_href(link.href))
 			end
 		end
 	end
@@ -351,19 +321,8 @@ function Opds2.map(catalog, item_url, context, debug_callback)
 			end
 		end
 	end
-	if not context.sync then
-		for _, facet in ipairs(list(catalog.facets)) do
-			if type(facet) == "table" then
-				local name = localized(type(facet.metadata) == "table" and facet.metadata.title, language)
-				for _, link in ipairs(list(facet.links)) do
-					if isLink(link) and not isTemplated(link) then addFacet(name, link) end
-				end
-			end
-		end
-	end
 	addPublications(catalog.publications)
-	if next(facet_groups) == nil then facet_groups = nil end
-	return items, facet_groups, search_url
+	return items
 end
 
 return Opds2

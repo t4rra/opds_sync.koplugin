@@ -13,9 +13,9 @@ local Headers = require("lib.headers")
 local Downloads = require("downloads")
 
 local ICON_MENU, ICON_PLUS = "appbar.menu", "plus"
-local CATALOG_TYPE, SEARCH_TYPE = "application/atom%+xml", "application/opensearchdescription%+xml"
-local SEARCH_TEMPLATE_TYPE, ACQUISITION_REL = "application/atom%+xml", "^http://opds%-spec%.org/acquisition"
-local BORROW_REL, FACET_REL = "http://opds-spec.org/acquisition/borrow", "http://opds-spec.org/facet"
+local CATALOG_TYPE = "application/atom%+xml"
+local ACQUISITION_REL = "^http://opds%-spec%.org/acquisition"
+local BORROW_REL = "http://opds-spec.org/acquisition/borrow"
 local CATALOG_REL = {
 	subsection = true, ["http://opds-spec.org/subsection"] = true, ["http://opds-spec.org/crawlable"] = true,
 	["http://opds-spec.org/sort/popular"] = true, ["http://opds-spec.org/sort/new"] = true,
@@ -25,14 +25,14 @@ local THUMBNAIL_REL = {
 	["http://opds-spec.org/image/thumbnail"] = true, ["http://opds-spec.org/thumbnail"] = true, ["x-stanza-cover-image-thumbnail"] = true,
 }
 local MAPPER_FIELDS = {
-	"catalog_type", "search_type", "search_template_type", "acquisition_rel", "borrow_rel",
-	"facet_rel", "catalog_rel", "image_rel", "thumbnail_rel",
+	"catalog_type", "acquisition_rel", "borrow_rel",
+	"catalog_rel", "image_rel", "thumbnail_rel",
 }
 local function originFor(browser) return Headers.originKey(browser.root_catalog_url) or false end
 local function mapperContext(browser)
 	local settings = browser.settings or {}
 	local context = {
-		sync = browser.sync, fetch_state = browser.fetch_state, basic_auth_origin = originFor(browser),
+		sync = browser.sync, basic_auth_origin = originFor(browser),
 		prefer_large_covers = settings.prefer_large_covers == true, navigation_thumbnails = settings.navigation_thumbnails ~= false,
 		username = browser.root_catalog_username, password = browser.root_catalog_password,
 	}
@@ -47,15 +47,12 @@ local function showKeyboard(dialog)
 	UIManager:show(dialog)
 	dialog:onShowKeyboard()
 end
-local function applyCatalog(menu_table, facets, search, item_url, browser, paths_updated)
-	if #menu_table == 0 and not facets and not search then return false end
-	browser.facet_groups, browser.search_url = facets, search
+local function applyCatalog(menu_table, item_url, browser, paths_updated)
+	if #menu_table == 0 then return false end
 	if not paths_updated then table.insert(browser.paths, { url = item_url, title = browser.catalog_title }) end
 	browser:switchItemTable(browser.catalog_title, menu_table)
 	local icon, tap = ICON_PLUS, function() browser:addSubCatalog(item_url) end
-	if facets or search then
-		icon, tap = ICON_MENU, function() browser:showFacetMenu() end
-	elseif MenuBuilder.hasCovers(menu_table) then
+	if MenuBuilder.hasCovers(menu_table) then
 		icon, tap = ICON_MENU, function() browser:showCatalogMenu() end
 	end
 	browser.title_bar_left_icon, browser.onLeftButtonTap = icon, tap
@@ -71,16 +68,15 @@ local function appendItems(items, browser, itemnumber)
 	return true
 end
 local OPDSBrowser = OPDSCoverMenu:extend {
-	title_shrink_font_to_fit = true, catalog_type = CATALOG_TYPE, search_type = SEARCH_TYPE,
-	search_template_type = SEARCH_TEMPLATE_TYPE, acquisition_rel = ACQUISITION_REL, borrow_rel = BORROW_REL,
-	facet_rel = FACET_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
-	thumbnail_rel = THUMBNAIL_REL, root_catalog_title = nil, root_catalog_username = nil, root_catalog_password = nil, facet_groups = nil,
+	title_shrink_font_to_fit = true, catalog_type = CATALOG_TYPE, acquisition_rel = ACQUISITION_REL,
+	borrow_rel = BORROW_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
+	thumbnail_rel = THUMBNAIL_REL, root_catalog_title = nil, root_catalog_username = nil, root_catalog_password = nil,
 }
 function OPDSBrowser:init()
 	self:cancelCatalogLoad()
 	require("net.http").setCatalogs(self.servers)
 	self.item_table = Catalog.rootItems(self.servers, self.downloads)
-	self.catalog_title, self.title_bar_left_icon, self.title_bar_right_icon, self.facet_groups = nil, ICON_MENU, nil, nil
+	self.catalog_title, self.title_bar_left_icon, self.title_bar_right_icon = nil, ICON_MENU, nil
 	self.onLeftButtonTap = function() self:showOPDSMenu() end
 	OPDSCoverMenu.init(self)
 	if Device:hasKeys() then self.key_events.Back, self.key_events.Close = { { Device.input.group.Back } }, { { "Home" } } end
@@ -127,7 +123,6 @@ function OPDSBrowser:getFocusedItemNumber()
 	return ((self.page - 1) * self.perpage) + ((selected.y - 1) * columns) + selected.x
 end
 function OPDSBrowser:showOPDSMenu() UIManager:show(MenuBuilder.buildOPDSMenu(self)) end
-function OPDSBrowser:showFacetMenu() UIManager:show(MenuBuilder.buildFacetMenu(self, self.paths[#self.paths].url, MenuBuilder.hasCovers(self.item_table))) end
 function OPDSBrowser:showCatalogMenu() UIManager:show(MenuBuilder.buildCatalogMenu(self, self.paths[#self.paths].url, MenuBuilder.hasCovers(self.item_table))) end
 function OPDSBrowser:addEditCatalog(item) showKeyboard(MenuBuilder.buildCatalogEditDialog(self, item)) end
 function OPDSBrowser:addSubCatalog(item_url) showKeyboard(MenuBuilder.buildSubCatalogDialog(self, item_url)) end
@@ -173,11 +168,11 @@ function OPDSBrowser:updateCatalog(item_url, paths_updated, options)
 	options = options or {}
 	local context = options.context or mapperContext(self)
 	return self:loadCatalog(item_url, context, function(packet)
-		if not packet or packet.error or (#packet.items == 0 and not packet.facets and not packet.search) then return end
+		if not packet or packet.error or #packet.items == 0 then return end
 		if options.paths then self.paths = options.paths end
 		if options.root then setRootCatalog(self, options.root) end
 		self.catalog_title = options.title or self.catalog_title
-		applyCatalog(packet.items, packet.facets, packet.search, item_url, self, paths_updated)
+		applyCatalog(packet.items, item_url, self, paths_updated)
 	end)
 end
 function OPDSBrowser:appendCatalog(item_url, done)
@@ -186,7 +181,6 @@ function OPDSBrowser:appendCatalog(item_url, done)
 		if done then done(appended == true, cancelled) end
 	end)
 end
-function OPDSBrowser:searchCatalog(item_url) showKeyboard(MenuBuilder.buildSearchDialog(self, item_url)) end
 function OPDSBrowser:showDownloads(item)
 	local filename = self:getFileName(item)
 	local function createTitle(path, file) return T(_("Download folder:\n%1\n\nDownload filename:\n%2\n\nDownload file type:"), require("ui/bidi").dirpath(path), file or _("<server filename>")) end
@@ -220,12 +214,7 @@ function OPDSBrowser:openCatalog(item)
 	end
 	NetworkMgr:runWhenConnected(function()
 		if self._catalog_generation ~= generation then return end
-		if item.searchable then
-			if root then setRootCatalog(self, item) end
-			self:searchCatalog(item.url)
-		else
-			self:updateCatalog(item.url, false, { context = context, title = item.text or self.catalog_title or self.root_catalog_title, root = root and item or nil })
-		end
+		self:updateCatalog(item.url, false, { context = context, title = item.text or self.catalog_title or self.root_catalog_title, root = root and item or nil })
 	end)
 end
 function OPDSBrowser:openDefaultCatalog()

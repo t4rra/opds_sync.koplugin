@@ -9,8 +9,7 @@ function Catalog.buildRootEntry(server)
 	return {
 		text = server.title, mandatory = icons, url = server.url,
 		username = server.username, password = server.password, raw_names = server.raw_names,
-		headers = server.headers, searchable = server.url and server.url:match("%%s") and true or false,
-		sync = server.sync, mirror = server.mirror,
+		headers = server.headers, sync = server.sync, mirror = server.mirror,
 	}
 end
 

@@ -62,8 +62,6 @@ Settings.ICONS = {
 	GRID_VIEW = "\u{25A6}",
 	LIST_VIEW = "\u{2261}",
 	ADD_CATALOG = "\u{f067}",
-	SEARCH = "\u{f002}",
-	FILTER = "\u{f0b0}",
 	DOWNLOAD = "\u{2B07}",
 	SERIES = "\u{2756}",
 }

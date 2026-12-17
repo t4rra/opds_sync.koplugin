@@ -163,18 +163,6 @@ function FeedFetch.getServerFileName(item_url, filetype, username, password, bas
 	end)
 end
 
-function FeedFetch.getSearchTemplate(
-	osd_url, search_template_type, username, password, debug_callback, state, basic_auth_origin
-)
-	local descriptor = FeedFetch.parseFeed(osd_url, username, password, debug_callback, state, basic_auth_origin)
-	local description = type(descriptor) == "table" and descriptor.OpenSearchDescription
-	for _, candidate in ipairs(description and description.Url or {}) do
-		if candidate.type and candidate.template and candidate.type:find(search_template_type) then
-			return candidate.template:gsub("{searchTerms}", "%%s")
-		end
-	end
-end
-
 function FeedFetch.genItemTableFromURL(
 	item_url, username, password, debug_callback, catalog_parser, state, basic_auth_origin
 )

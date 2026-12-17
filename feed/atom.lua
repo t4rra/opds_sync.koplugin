@@ -71,9 +71,9 @@ end
 
 function Atom.map(catalog, item_url, context, debug_callback)
 	local items = {}
-	if not catalog then return items, nil, nil end
+	if not catalog then return items end
 	local feed = catalog.feed or catalog
-	local facet_groups, hrefs, search_url, has_opensearch = {}, {}, nil, false
+	local hrefs = {}
 	local function build_href(href)
 		return UrlUtils.buildAbsolute(item_url, href)
 	end
@@ -81,24 +81,6 @@ function Atom.map(catalog, item_url, context, debug_callback)
 		if link.type ~= nil then
 			if link.type:find(context.catalog_type) and link.rel and link.href then
 				hrefs[link.rel] = build_href(link.href)
-			end
-			if not context.sync then
-				if link.type:find(context.search_type) and link.href then
-					local template = Entry.getSearchTemplate(build_href(link.href), context, debug_callback)
-					if template then
-						search_url = build_href(template)
-						has_opensearch = true
-					end
-				end
-				if link.type:find(context.search_template_type) and link.rel and link.rel:find("search")
-					and link.href and not has_opensearch then
-					search_url = build_href(link.href:gsub("{searchTerms}", "%%s"))
-				end
-				if link.rel == context.facet_rel then
-					local group_name = link["opds:facetGroup"] or _("Filters")
-					facet_groups[group_name] = facet_groups[group_name] or {}
-					facet_groups[group_name][#facet_groups[group_name] + 1] = link
-				end
 			end
 		end
 	end
@@ -146,8 +128,7 @@ function Atom.map(catalog, item_url, context, debug_callback)
 		if content then item.content = content end
 		items[#items + 1] = item
 	end
-	if next(facet_groups) == nil then facet_groups = nil end
-	return items, facet_groups, search_url
+	return items
 end
 
 return Atom

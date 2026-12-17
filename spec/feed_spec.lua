@@ -90,11 +90,11 @@ describe("feed", function()
 			{ "http://exa mple.org/x", "Invalid hostname format" }, { "http://fe80::1/x", "Invalid hostname format" }, { "http://a.opds:65536/x", "Invalid port" } }) do same({ false, c[2] }, { Catalog.validateUrl(c[1]) }, c[1]) end
 		local Localized = fresh("catalog", { gettext = function(text) return "<" .. text .. ">" end }); eq("<URL cannot be empty>", select(2, Localized.validateUrl(""))); Catalog = fresh("catalog")
 		local headers = { { name = "X-Api-Key", value = "k" } }
-		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/search?q=%s", username = "ann", password = "pw", raw_names = true, headers = headers, sync = true, mirror = true })
+		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/opds", username = "ann", password = "pw", raw_names = true, headers = headers, sync = true, mirror = true })
 		same({ "\u{f46a} \u{f2c0}", "Lib", "ann", "pw" }, { entry.mandatory, entry.text, entry.username, entry.password }); same(headers, entry.headers)
-		is_true(entry.raw_names and entry.sync and entry.mirror and entry.searchable)
-		same({ "", false, "\u{f46a} " }, { Catalog.buildRootEntry({ title = "Bare", url = "http://x/opds" }).mandatory,
-			Catalog.buildRootEntry({ title = "B", url = "https://x/a%20b" }).searchable, Catalog.buildRootEntry({ title = "M", url = "u", mirror = true }).mandatory })
+		is_true(entry.raw_names and entry.sync and entry.mirror)
+		same({ "", "\u{f46a} " }, { Catalog.buildRootEntry({ title = "Bare", url = "http://x/opds" }).mandatory,
+			Catalog.buildRootEntry({ title = "M", url = "u", mirror = true }).mandatory })
 		local menu = Catalog.rootItems({ { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds" } }, { {}, {}, {} })
 		same({ "Downloads", "A", "B", 3 }, { menu[1].text, menu[2].text, menu[3].text, menu[1].mandatory })
 		local servers = {}; menu = numbered(Catalog.rootItems(servers, {}))
@@ -118,8 +118,8 @@ describe("feed", function()
 		local enabled = Catalog.getSyncEnabledCatalogs({ x, { title = "B" }, { title = "C", mirror = true } }); same({ true, "C" }, { enabled[1].sync, enabled[2].title }); same({}, Catalog.getSyncEnabledCatalogs({ { title = "B" } }))
 	end)
 
-	it("opds2 maps localized publications, acquisitions, images, facets, groups and shelves", function()
-		local BASE, ACQ = "https://library.example.org/opds2/catalog?page=2", "http://opds-spec.org/acquisition"; local Mapper, osd_template
+	it("opds2 maps localized publications, acquisitions, images, groups and shelves", function()
+		local BASE, ACQ = "https://library.example.org/opds2/catalog?page=2", "http://opds-spec.org/acquisition"; local Mapper
 		local function registry()
 			local m = { ["application/epub+zip"] = "epub", ["application/pdf"] = "pdf", ["application/x-cbz"] = "cbz", ["application/vnd.comicbook+zip"] = "cbz" }
 			return { mimeToExt = function(_, mime) return m[mime] end, hasProvider = function(_, file, mime)
@@ -127,16 +127,16 @@ describe("feed", function()
 			end }
 		end
 		local function context(o)
-			local c = { catalog_type = "application/atom%+xml", search_type = "application/opensearchdescription%+xml", search_template_type = "application/atom%+xml",
+			local c = { catalog_type = "application/atom%+xml",
 				acquisition_rel = "^http://opds%-spec%.org/acquisition", borrow_rel = ACQ .. "/borrow",
-				facet_rel = "http://opds-spec.org/facet", catalog_rel = { subsection = true }, image_rel = { ["http://opds-spec.org/image"] = true },
+				catalog_rel = { subsection = true }, image_rel = { ["http://opds-spec.org/image"] = true },
 				thumbnail_rel = { ["http://opds-spec.org/image/thumbnail"] = true }, sync = false, prefer_large_covers = false, navigation_thumbnails = false }
 			for k, v in pairs(o or {}) do c[k] = v end; return c
 		end
 		local function titles(items) local out = {} for i, item in ipairs(items) do out[i] = item.text end; return out end
-		helper.reset(); osd_template = "/opds/search?q=%s"; helper.stub("document/documentregistry", registry()); helper.stub("feed.fetch", { getSearchTemplate = function() return osd_template end }); Mapper = helper.load("feed.opds2")
+		helper.reset(); helper.stub("document/documentregistry", registry()); Mapper = helper.load("feed.opds2")
 		local catalog = { metadata = { title = "Catalog" }, links = { { rel = "self", href = "/opds2/catalog?page=2", type = "application/opds+json" },
-				{ rel = { "next", "http://example.org/rel/other" }, href = "?page=3" }, { rel = "search", href = "/search{?query}", type = "application/opds+json", templated = true } },
+				{ rel = { "next", "http://example.org/rel/other" }, href = "?page=3" } },
 			navigation = { { href = "/new", title = { en = "New", fr = "Nouveau" } }, { rel = "self", href = "/self", title = "Self" }, { href = "", title = "Broken" } },
 			publications = {
 				{ metadata = { title = { en = "Dune", fr = "Dune FR" }, author = { { name = { en = "Frank Herbert", fr = "Frank H" } } }, publisher = { { name = { en = "Ace" } }, "Orbit" },
@@ -146,10 +146,10 @@ describe("feed", function()
 						{ rel = "alternate", href = "/alt", type = "application/epub+zip" }, { rel = ACQ, href = "/files/1.cbz", type = "application/vnd.comicbook+zip", title = "Comic" }, { rel = ACQ, href = "/web", type = "text/html" } },
 					images = { { href = "/img/small.jpg", rel = "http://opds-spec.org/thumbnail", width = 100, height = 100 }, { href = "/img/large.jpg", rel = "http://opds-spec.org/image", width = 600, height = 900 }, { href = "/img/mid.jpg", width = 300, height = 400 } } },
 				{ metadata = { title = { fr = "Seulement" } }, links = {} }, { metadata = { author = "Cee Contributor", belongsTo = { collection = { name = { en = "Saga" }, position = 3 } } } } } }
-		local items, facets, search_url = Mapper.map(catalog, BASE, context({ language = "fr_FR" }))
+		local items = Mapper.map(catalog, BASE, context({ language = "fr_FR" }))
 		same({ "Nouveau", "Dune FR - Frank H", "Seulement", "Unknown - Cee Contributor" }, titles(items))
 		same({ self = "https://library.example.org/opds2/catalog?page=2", next = "https://library.example.org/opds2/catalog?page=3", ["http://example.org/rel/other"] = "https://library.example.org/opds2/catalog?page=3" }, items.hrefs)
-		is_nil(facets); eq("https://library.example.org/search?query=%s", search_url); local dune = items[2]
+		local dune = items[2]
 		same({ "Dune FR", "Frank H", "Ace, Orbit", "1965-08-01", "en, fr", "Dune Chronicles", "2.5", "<p>Planete.</p>" },
 			{ dune.title, dune.author, dune.publisher, dune.published, dune.language, dune.series, dune.series_index, dune.content })
 		same({ { type = "borrow" }, { type = "application/epub+zip", href = "https://library.example.org/files/1.epub", title = "EPUB FR" },
@@ -165,30 +165,25 @@ describe("feed", function()
 			{ metadata = { title = "Templated" }, images = { { href = "/x{?id}", templated = true } } } } }, BASE, context())
 		same({ "https://library.example.org/opds2/small.jpg", "https://library.example.org/opds2/big.jpg", "https://library.example.org/only.jpg", nil, true },
 			{ sized[1].thumbnail, sized[1].image, sized[2].thumbnail, sized[3].cover_url, sized[1].lazy_load_cover })
-		local faceted = { metadata = { title = "G" }, links = { { rel = "self", href = "/opds2/catalog?page=2" }, { rel = "search", href = "/search{?query}", type = "application/opds+json", templated = true } },
-			navigation = { { rel = "http://opds-spec.org/facet", href = "/fn", title = "Newest" }, { href = "/n", title = "N" } }, facets = { { metadata = { title = "Genre" }, links = {
-				{ title = "Science fiction", href = "/opds2/catalog?page=2", rel = "self", properties = { numberOfItems = 12 } }, { title = "Fantasy", href = "?genre=fantasy", properties = { numberOfItems = 8 } } } } },
-			publications = { { metadata = { title = "Main" } } } }
-		local facet_items, facet_map, facet_search = Mapper.map(faceted, BASE, context()); same({ "N", "Main" }, titles(facet_items)); eq("https://library.example.org/search?query=%s", facet_search)
-		same({ Filters = { { title = "Newest", href = "https://library.example.org/fn" } }, Genre = { { title = "Science fiction", href = BASE, ["thr:count"] = "12", ["opds:activeFacet"] = "true" },
-			{ title = "Fantasy", href = "https://library.example.org/opds2/catalog?genre=fantasy", ["thr:count"] = "8" } } }, facet_map)
-		local grouped = { links = { { rel = "self", href = "/opds2/catalog?page=2" }, { rel = "search", href = "/search{?query}", type = "application/opds+json", templated = true } },
-			navigation = { { rel = "http://opds-spec.org/facet", href = "/facet", title = "Facet" }, { href = "/top", title = "Top" } }, groups = {
+		local with_nav = { metadata = { title = "G" }, links = { { rel = "self", href = "/opds2/catalog?page=2" } },
+			navigation = { { href = "/n", title = "N" } }, publications = { { metadata = { title = "Main" } } } }
+		local nav_items = Mapper.map(with_nav, BASE, context()); same({ "N", "Main" }, titles(nav_items)); eq("https://library.example.org/n", nav_items[1].url)
+		local grouped = { links = { { rel = "self", href = "/opds2/catalog?page=2" } },
+			navigation = { { href = "/top", title = "Top" } }, groups = {
 				{ metadata = { title = "Linked" }, links = { { rel = "self", href = "/linked" } }, publications = { { metadata = { title = "Ignored" } } } },
-				{ metadata = { title = "NavGroup" }, navigation = { { href = "/g/n1", title = "First" }, { rel = "http://opds-spec.org/facet", href = "/gf", title = "GroupFacet" } } },
+				{ metadata = { title = "NavGroup" }, navigation = { { href = "/g/n1", title = "First" } } },
 				{ metadata = { title = "Shelf" }, publications = { { metadata = { title = "In Shelf" }, links = { { rel = ACQ, href = "/s.epub", type = "application/epub+zip" } } }, { metadata = { title = "In Shelf 2" } } } },
 				{ metadata = { title = "Broken" }, links = { { href = "" } } }, { metadata = { title = "Templated" }, links = { { href = "/t{?q}", templated = true } } } }, publications = { { metadata = { title = "Main" } } } }
-		local debug = {}; local group_items, group_facets = Mapper.map(grouped, BASE, context(), function(...) debug[#debug + 1] = table.concat({ ... }, " ") end)
+		local debug = {}; local group_items = Mapper.map(grouped, BASE, context(), function(...) debug[#debug + 1] = table.concat({ ... }, " ") end)
 		same({ "Top", "Linked", "NavGroup - First", "Shelf", "Main" }, titles(group_items)); same({ BASE .. "#opdssync-group=3", "2" }, { group_items[4].url, group_items[4].mandatory })
 		same({ "https://library.example.org/linked", "https://library.example.org/g/n1", "https://library.example.org/top" }, { group_items[2].url, group_items[3].url, group_items[1].url })
 		local dtext = table.concat(debug, "\n"); match("Skipping OPDS 2.0 group without a link: Broken", dtext); match("Skipping OPDS 2.0 group without a link: Templated", dtext)
-		same({ NavGroup = { { title = "GroupFacet", href = "https://library.example.org/gf" } }, Filters = { { title = "Facet", href = "https://library.example.org/facet" } } }, group_facets)
 		same({ 3, nil, nil }, { Mapper.shelfIndex(BASE .. "#opdssync-group=3"), Mapper.shelfIndex(BASE .. "#opdssync-group=x"), Mapper.shelfIndex(nil) })
-		local shelf_items, shelf_facets = Mapper.map(grouped, BASE .. "#opdssync-group=3", context()); same({ "In Shelf", "In Shelf 2" }, titles(shelf_items)); same({ {}, nil }, { shelf_items.hrefs, shelf_facets })
+		local shelf_items = Mapper.map(grouped, BASE .. "#opdssync-group=3", context()); same({ "In Shelf", "In Shelf 2" }, titles(shelf_items)); same({}, shelf_items.hrefs)
 		same({ 0, 0 }, { #Mapper.map(grouped, BASE .. "#opdssync-group=1", context()), #Mapper.map(grouped, BASE .. "#opdssync-group=9", context()) })
-		local sync_items, sync_facets, sync_search = Mapper.map(grouped, BASE, context({ sync = true }))
-		assert.is_truthy(table.concat(titles(sync_items), "|"):find("In Shelf", 1, true)); is_nil(sync_facets or sync_search)
+		local sync_items = Mapper.map(grouped, BASE, context({ sync = true }))
+		assert.is_truthy(table.concat(titles(sync_items), "|"):find("In Shelf", 1, true))
 		local groups = { { metadata = { title = "A" }, publications = { { metadata = { title = "Book A" } } } }, { metadata = { title = "B" }, publications = { { metadata = { title = "Book B" } } } } }
-		local in_place, only_facets, only_search = Mapper.map({ links = grouped.links, groups = groups }, BASE, context()); same({ "Book A", "Book B" }, titles(in_place)); is_nil(only_facets); eq("https://library.example.org/search?query=%s", only_search)
+		local in_place = Mapper.map({ links = grouped.links, groups = groups }, BASE, context()); same({ "Book A", "Book B" }, titles(in_place))
 	end)
 end)

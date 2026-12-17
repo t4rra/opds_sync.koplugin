@@ -64,18 +64,12 @@ describe("lib", function()
 		is_nil(H.apply(nil, { { name = "Host", value = "x" } })); local plain = { A = "1" }; eq(plain, H.apply(plain, nil))
 	end)
 
-	it("uri_template expands RFC 6570, lists variables and maps search templates", function()
+	it("uri_template detects templated links", function()
 		local U = fresh("lib.uri_template")
-		for _, case in ipairs({ { "{var}", { var = "hello world" }, "hello%20world" }, { "/search{?query,author}", { query = "a b", author = "c/d" }, "/search?query=a%20b&author=c%2Fd" },
-			{ "{+path}", { path = "/a%20b?x=1" }, "/a%20b?x=1" }, { "{#frag}", { frag = "/a b" }, "#/a%20b" }, { "{.x,y}", { x = "a", y = "b" }, ".a.b" },
-			{ "{/x,y}", { x = "a", y = "b" }, "/a/b" }, { "{;x,y}", { x = "1", y = "2" }, ";x=1;y=2" }, { "{;empty}", { empty = "" }, ";empty" },
-			{ "{?x,y}", { x = "1", y = "2" }, "?x=1&y=2" }, { "{?empty}", { empty = "" }, "?empty=" }, { "/s{?x}{&y}", { x = "1", y = "2" }, "/s?x=1&y=2" },
-			{ "/s{?q,page}", { q = "x" }, "/s?q=x" }, { "/s{?q,page}", {}, "/s" }, { "/p{/page}", { page = 3 }, "/p/3" },
-			{ "/{query:3}", { query = "abcdef" }, "/abcdef" }, { "/{q*}", { q = "a b" }, "/a%20b" } }) do eq(case[3], U.expand(case[1], case[2]), case[1]) end
-		same({ "query", "page", "frag" }, U.variables("/a{?query,page}{#query,frag}")); same({ "q", "list" }, U.variables("{?q:3,list*}"))
 		is_true(U.isTemplated("/x{var}")); is_false(U.isTemplated("/x?y=1")); is_false(U.isTemplated("{unclosed")); is_false(U.isTemplated(nil))
-		for _, case in ipairs({ { "/search{?query}", "/search?query=%s" }, { "/s{?searchTerms,page}", "/s?searchTerms=%s" }, { "/s{?page,query}", "/s?query=%s" },
-			{ "/s{/keywords}", "/s/%s" }, { "/s{?a,b}", nil }, { "/search?q=fixed", nil }, { nil, nil } }) do eq(case[2], U.toSearchUrl(case[1]), tostring(case[1])) end
+		local names = {}
+		for key in pairs(U) do names[#names + 1] = key end
+		same({ "isTemplated" }, names)
 	end)
 
 	it("json decodes with all backends, handles null/BOM/depth and missing decoder", function()
@@ -100,7 +94,7 @@ describe("lib", function()
 		value, err = J.decode('{"a":1}'); is_nil(value); match("no JSON decoder", err)
 	end)
 
-	it("url builds absolute/search URLs, extracts filenames and classifies links", function()
+	it("url builds absolute URLs, extracts filenames and classifies links", function()
 		local URL = fresh("lib.url")
 		eq("https://a.example/opds/item.epub", URL.buildAbsolute("https://a.example/opds/feed", "item.epub")); eq("https://a.example/root", URL.buildAbsolute("https://a.example/opds/feed", "/root"))
 		eq("https://b.example/x", URL.buildAbsolute("https://a.example/opds/feed", "//b.example/x")); eq("http://c.example/x", URL.buildAbsolute("https://a.example/opds/feed", "http://c.example/x"))
@@ -108,14 +102,9 @@ describe("lib", function()
 		eq("My Book.epub", URL.parseContentDisposition('attachment; filename="My%20Book.epub"')); eq("plain.epub", URL.parseContentDisposition("attachment; filename=plain.epub; size=1"))
 		is_nil(URL.parseContentDisposition("inline")); is_nil(URL.parseContentDisposition(nil))
 		eq("https://a.example/x", URL.stripFragment("https://a.example/x#frag")); eq("https://a.example/x", URL.stripFragment("https://a.example/x")); is_nil(URL.stripFragment(nil))
-		is_true(URL.isSearchable("https://a.example/search?q=%s")); is_false(URL.isSearchable("https://a.example/feed")); is_false(URL.isSearchable(nil))
-		eq("https://a.example/search?q=a%20b", URL.buildSearchUrl("https://a.example/search?q={searchTerms}", "a%20b"))
-		eq("https://a.example/search?q=100%25&x=1", URL.buildSearchUrl("https://a.example/search?q=%s&x=1", "100%25"))
-		eq("https://a.example/s/a%20b?q=a%20b", URL.buildSearchUrl("https://a.example/s/{searchTerms}?q=%s", "a%20b"))
-		is_nil(URL.buildSearchUrl(nil, "q")); is_nil(URL.buildSearchUrl("x?q=%s", nil))
 		local rels, catalog = { subsection = true }, "application/atom%+xml"
 		is_true(URL.isCatalogNavigationLink({ type = "application/atom+xml;profile=opds-catalog", rel = "subsection" }, catalog, rels)); is_true(URL.isCatalogNavigationLink({ type = "application/atom+xml" }, catalog, rels))
-		is_false(URL.isCatalogNavigationLink({ type = "application/atom+xml", rel = "http://opds-spec.org/facet" }, catalog, rels))
+		is_false(URL.isCatalogNavigationLink({ type = "application/atom+xml", rel = "http://example.org/other" }, catalog, rels))
 		is_false(URL.isCatalogNavigationLink({ type = "application/pdf", rel = "subsection" }, catalog, rels)); is_false(URL.isCatalogNavigationLink({}, catalog, rels))
 		local pattern = "^http://opds%-spec%.org/acquisition"
 		assert.is_truthy(URL.isAcquisitionLink({ rel = "http://opds-spec.org/acquisition/open-access" }, pattern))

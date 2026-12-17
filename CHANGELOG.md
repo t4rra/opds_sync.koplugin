@@ -1,25 +1,33 @@
 # Changelog
 
-Fork-only changes for the t4rra fork of OPDS Sync, starting from upstream 1.6.0.
-For upstream history before 1.6.0, see
-[greywolf1499/opds_plus.koplugin](https://github.com/greywolf1499/opds_plus.koplugin).
+All notable changes to this project will be documented in this file.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+First release of OPDS Sync v2. Massive codebase/doc cleanup, and removing features 
 
 ### Changed
 
 - Renamed the plugin and repository from OPDS Plus to OPDS Sync.
-- Download batches for sync and the queue fetch up to three books in parallel from a
-  shared live queue, stage each file as `.part`, and rename it into place only on success.
-- Live batch progress shows one aggregate line with completed count, total bytes and
-  transfer speed, with the current book underneath. Progress state is stored under
-  KOReader's data directory so it works where `/tmp` is unavailable.
+- Parallel/round-robin downloading system to increase download speed.
+	- Improved download progress indicator to reflect parallel downloads.
+- Massive codebase + test suite + docs reduction.
+
+### Removed
+
+- Removed page streaming, in-app updates, authentication document discovery, search and facets, default catalogs, appearance settings, the manual download queue and global sync shortcuts.
+- Removed sync size, file type and server filename options; per-catalog Sync new, Re-sync all and Mirror Sync remain.
+
+### Fixed
+
+- Live indicator on Android systems now update as normal.
 
 ## [1.7.0-t4rra.1] - 2026-11-14
 
-First release of the t4rra fork, based on upstream 1.6.0.
+First release of the t4rra fork of [opds-plus](https://github.com/greywolf1499/opds_plus.koplugin) based on upstream 1.6.0.
 
 ### Added
 
@@ -44,5 +52,6 @@ First release of the t4rra fork, based on upstream 1.6.0.
 - **Documentation and versioning**: fork-specific README and changelog, fork version
   numbering, and release metadata updates.
 
-[Unreleased]: https://github.com/t4rra/opds_sync.koplugin/compare/v1.7.0-t4rra.1...HEAD
+[Unreleased]: https://github.com/t4rra/opds_sync.koplugin/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/t4rra/opds_sync.koplugin/releases/tag/v2.0.0
 [1.7.0-t4rra.1]: https://github.com/t4rra/opds_sync.koplugin/releases/tag/v1.7.0-t4rra.1

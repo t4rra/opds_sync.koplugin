@@ -7,14 +7,12 @@ local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
-local logger = require("logger")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
 local Covers = require("covers")
 local Settings = require("settings")
 local SettingsMenu = require("ui.settings_menu")
-local UpdateDialog = require("update_ui")
 
 local OPDS = WidgetContainer:extend {
 	name = "opdssync",
@@ -45,8 +43,6 @@ function OPDS:init()
 	end
 	self:onDispatcherRegisterActions()
 	self.ui.menu:registerToMainMenu(self)
-	local ok, err = pcall(UpdateDialog.cleanupLeftovers, self)
-	if not ok then logger.warn("OPDS Sync OTA: cleanup raised", err) end
 end
 
 function OPDS:getCoverHeightRatio()
@@ -150,7 +146,6 @@ function OPDS:_createBrowserInstance()
 end
 
 function OPDS:_startSyncFromDispatcher(force_sync)
-	if UpdateDialog.restartGate() then return end
 	NetworkMgr:runWhenConnected(function()
 		-- Syncing overwrites browser credentials, so use a separate hidden browser and never self.opds_browser.
 		local browser = self:_createBrowserInstance()
@@ -185,11 +180,9 @@ for name, handler in pairs(SettingsMenu) do
 end
 
 function OPDS:onShowOPDSSyncCatalog()
-	if UpdateDialog.restartGate() then return end
 	self.opds_browser = self:_createBrowserInstance()
 	UIManager:show(self.opds_browser)
 	self.opds_browser:openDefaultCatalog()
-	UpdateDialog.scheduleAutoCheck(self)
 end
 
 function OPDS:showFileDownloadedDialog(file)
@@ -218,15 +211,8 @@ function OPDS:onFlushSettings()
 	end
 end
 
-function OPDS:onSuspend()
-	UpdateDialog.cancelCheck()
-end
-
-OPDS.onCloseWidget = OPDS.onSuspend
-
 -- Called by KOReader's plugin manager for "Delete plugin and settings"; files may already be gone, downloads stay.
 function OPDS:deletePluginSettings()
-	UpdateDialog.cancelCheck()
 	self.settings_manager:delete()
 	Covers.purgeCache()
 	self.updated = nil

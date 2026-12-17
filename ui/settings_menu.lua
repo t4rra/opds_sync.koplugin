@@ -5,7 +5,6 @@ local Catalog = require("catalog")
 local Covers = require("covers")
 local CoverLoader = require("cover_loader")
 local Settings = require("settings")
-local UpdateDialog = require("update_ui")
 local UIUtils = require("ui.utils")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -300,18 +299,6 @@ function SettingsMenu.create(plugin)
 						colorItem("black", _("Black (High Contrast)"), _("Information text color set to black."))))),
 			toggle("save_book_description", _("Save Metadata with Downloads"), not_false,
 				_("Metadata will be saved with downloaded books."), _("Metadata will no longer be saved with downloaded books."), 2),
-			menu(_("Updates"),
-				action(_("Check for updates"), function() UpdateDialog.checkNow(plugin) end),
-				{ text = _("Automatic update check (weekly)"), checked_func = function() return plugin:getSetting(UpdateDialog.AUTO_CHECK) ~= false end,
-					callback = function() plugin:saveSetting(UpdateDialog.AUTO_CHECK, plugin:getSetting(UpdateDialog.AUTO_CHECK) == false) end },
-				{ text = _("Roll back to previous version"), enabled_func = function() return UpdateDialog.hasBackup(plugin) end,
-					callback = function() UpdateDialog.rollback(plugin) end },
-				{ text = _("Allow updating a development install"), checked_func = function() return plugin:getSetting(UpdateDialog.ALLOW_DEV) == true end,
-					callback = function()
-						local allow = plugin:getSetting(UpdateDialog.ALLOW_DEV) ~= true
-						plugin:saveSetting(UpdateDialog.ALLOW_DEV, allow)
-						if allow then UIUtils.info(_("Updates will now replace a development install. A linked plugin folder is moved aside as the backup; the folder it points to is not changed.")) end
-					end }),
 			menu(_("Developer"),
 				{ text = _("Debug Mode"), checked_func = function() return plugin.settings.debug_mode == true end,
 					callback = function()
@@ -322,7 +309,7 @@ function SettingsMenu.create(plugin)
 			{ text = T(_("About OPDS Sync v%1"), Version.VERSION),
 				callback = function()
 					local about = T(_("OPDS Sync Plugin\nVersion: %1\n\nAn enhanced OPDS catalog browser with cover display support.\n\nFeatures:\n• List and Grid view modes\n• Customizable covers and fonts\n• Grid border options\n\nBased on KOReader's OPDS plugin"), Version.VERSION)
-					UIUtils.info(about .. "\n\n" .. UpdateDialog.lastCheckedText(plugin), 5)
+					UIUtils.info(about, 5)
 				end })
 	}
 end

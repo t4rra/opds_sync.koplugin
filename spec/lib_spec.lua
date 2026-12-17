@@ -82,43 +82,6 @@ describe("lib", function()
 		local opts = T.options("/data/ca-bundle.crt"); eq("peer", opts.verify); eq("/data/ca-bundle.crt", opts.cafile); assert.is_function(opts.create)
 	end)
 
-	it("archive rejects zip-slip, bad modes, duplicates, collisions and limits", function()
-		local A = fresh("lib.archive")
-		eq("main.lua", A.entryPath("pkg/main.lua", "pkg")); eq("a/b.lua", A.entryPath("pkg/a/b.lua", "pkg"))
-		eq("", A.entryPath("pkg/", "pkg")); eq("dir", A.entryPath("pkg/dir/", "pkg"))
-		for _, path in ipairs({ "", "pkg/../evil", "pkg/./x", "pkg//x", "/pkg/x", "pkg\\x", "pkg/x\0y", "other/x", "pkg/" .. string.rep("a", 256),
-			string.rep("a", 1025), "pkg/" .. string.rep("a/", 16) .. "f" }) do local rel, err = A.entryPath(path, "pkg"); is_nil(rel, path); assert.is_string(err, path) end
-		local entries = { { path = "pkg/", mode = "directory" }, { path = "pkg/main.lua", mode = "file", size = 10 }, { path = "pkg/sub/a.lua", mode = "file", size = 5 } }
-		local checked, total = A.validate(entries, "pkg"); eq(15, total); eq(3, #checked); eq("main.lua", checked[2].rel)
-		local exact, exact_total = A.validate(entries, "pkg", { max_entries = 3, max_total_size = 15 }); assert.is_table(exact); eq(15, exact_total)
-		for _, case in ipairs({ { nil, "empty archive" }, { {}, "empty archive" }, { { { path = "pkg/l", mode = "symlink", size = 0 } }, "not a file or folder" },
-			{ { { path = "pkg/x", mode = "file", size = "abc" } }, "bad size" }, { { { path = "pkg", mode = "file", size = 1 } }, "top%-level entry is a file" },
-			{ { { path = "pkg/a.txt", mode = "file", size = 1 }, { path = "pkg/A.TXT", mode = "file", size = 1 } }, "duplicate" },
-			{ { { path = "pkg/a", mode = "file", size = 1 }, { path = "pkg/a", mode = "file", size = 1 } }, "duplicate" },
-			{ { { path = "pkg/a", mode = "file", size = 1 }, { path = "pkg/a/", mode = "directory" } }, "duplicate" },
-			{ { { path = "pkg/a", mode = "file", size = 1 }, { path = "pkg/a/b", mode = "file", size = 1 } }, "file used as a folder" },
-			{ { { path = "pkg/", mode = "directory" } }, "no files in archive" }, { { { path = "pkg/../../evil", mode = "file", size = 1 } }, "unsafe entry name" },
-			{ { { path = "pkg/ok", mode = "file", size = 64 * 1024 * 1024 + 1 } }, "too large" } }) do local bad, err = A.validate(case[1], "pkg"); is_nil(bad, case[2]); match(case[2], tostring(err)) end
-		local three = { { path = "pkg/a", mode = "file", size = 1 }, { path = "pkg/b", mode = "file", size = 1 }, { path = "pkg/c", mode = "file", size = 1 } }
-		local bad, err = A.validate(three, "pkg", { max_entries = 2 }); is_nil(bad); match("too many entries", err)
-		bad, err = A.validate(three, "pkg", { max_total_size = 2 }); is_nil(bad); match("too large", err)
-	end)
-
-	it("semver parses strict versions, orders precedence and normalizes", function()
-		local S = fresh("lib.semver")
-		same({ major = 1, minor = 4, patch = 0, prerelease = { "rc", "1" }, build = { "build", "5" } }, S.parse("  v1.4.0-rc.1+build.5  "))
-		same({ major = 1, minor = 2, patch = 3, prerelease = {}, build = {} }, S.parse("V1.2.3"))
-		for _, text in ipairs({ "", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.3-01", "1.2.3-", "1.2.3+", "1.2.3-a..b", "1.2.3-a_b",
-			"1234567890.0.0", "vv1.2.3", nil, 12, true }) do is_nil(S.parse(text), tostring(text)) end
-		same({ "001" }, S.parse("1.2.3+001").build)
-		for _, case in ipairs({ { "1.0.0", "1.0.0", 0 }, { "1.0.0", "1.0.1", -1 }, { "1.2.0", "1.10.0", -1 }, { "2.0.0", "1.9.9", 1 },
-			{ "1.0.0-alpha", "1.0.0", -1 }, { "1.0.0-alpha", "1.0.0-alpha.1", -1 }, { "1.0.0-alpha.1", "1.0.0-alpha.beta", -1 },
-			{ "1.0.0-alpha.beta", "1.0.0-beta", -1 }, { "1.0.0-beta.2", "1.0.0-beta.11", -1 }, { "1.0.0-rc.1", "1.0.0", -1 },
-			{ "1.0.0+one", "1.0.0+two", 0 }, { "v1.0.0", "1.0.0", 0 } }) do eq(case[3], S.compare(case[1], case[2]), case[1] .. " vs " .. case[2]) end
-		is_nil(S.compare("1.0.0", "bad")); is_nil(S.compare("bad", "1.0.0")); is_nil(S.compare(nil, "1.0.0"))
-		eq("1.2.3-rc.1+build.7", S.normalize(" v1.2.3-rc.1+build.7 ")); eq("1.2.3+b", S.normalize("1.2.3+b")); is_nil(S.normalize("bad"))
-	end)
-
 	it("uri_template expands RFC 6570, lists variables and maps search templates", function()
 		local U = fresh("lib.uri_template")
 		for _, case in ipairs({ { "{var}", { var = "hello world" }, "hello%20world" }, { "/search{?query,author}", { query = "a b", author = "c/d" }, "/search?query=a%20b&author=c%2Fd" },

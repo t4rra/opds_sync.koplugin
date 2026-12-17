@@ -1,5 +1,4 @@
--- File helpers for book filenames and safe tree removal.
-local lfs = require("libs/libkoreader-lfs")
+-- File helpers for book filenames.
 local util = require("util")
 local File = {}
 
@@ -36,39 +35,6 @@ end
 
 function File.fixUtf8(filename, replacement)
 	return util.fixUtf8(filename, replacement or "_")
-end
-
-local function removeEntry(path)
-	local mode = lfs.symlinkattributes(path, "mode")
-	if mode ~= "directory" then
-		if mode == nil then return true end
-		return os.remove(path)
-	end
-	local names = {}
-	local ok, iter, state = pcall(lfs.dir, path)
-	if not ok then return nil, tostring(iter) end
-	for name in iter, state do
-		if name ~= "." and name ~= ".." then names[#names + 1] = name end
-	end
-	local failure
-	for __, name in ipairs(names) do
-		local removed, err = removeEntry(path .. "/" .. name)
-		if not removed then failure = failure or err end
-	end
-	local removed, err = lfs.rmdir(path)
-	if not removed then failure = failure or (path .. ": " .. tostring(err)) end
-	return failure == nil and true or nil, failure
-end
-
-function File.removeTree(path)
-	-- Only absolute clean paths are touched; links are unlinked, never followed.
-	if type(path) ~= "string" or path == "" then return nil, "no path to remove" end
-	if path:sub(1, 1) ~= "/" then return nil, "not an absolute path: " .. path end
-	-- A trailing slash would make the system look through a link to its folder.
-	path = path:gsub("/+$", "")
-	if path == "" then return nil, "refusing to remove the root folder" end
-	if path:find("/%.%.?/") or path:match("/%.%.?$") then return nil, "refusing a path with . or .. in it: " .. path end
-	return removeEntry(path)
 end
 
 return File

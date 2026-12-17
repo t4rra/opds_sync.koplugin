@@ -2,8 +2,6 @@
 local Device = require("device")
 local ButtonDialog = require("ui/widget/buttondialog")
 local InfoMessage = require("ui/widget/infomessage")
-local InputDialog = require("ui/widget/inputdialog")
-local SpinWidget = require("ui/widget/spinwidget")
 local Trapper = require("ui/trapper")
 local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
@@ -16,10 +14,6 @@ local Downloads = require("downloads")
 local Mirror = require("mirror")
 local Entry = require("feed.entry")
 local Sync = {}
-local DEFAULT_MAX_DOWNLOADS = 50
-local MAX_DOWNLOADS_LIMIT = 1000
-local DOWNLOAD_STEP = 10
-local DOWNLOAD_HOLD_STEP = 50
 
 local function markDirty(browser) if browser.markDirty then browser:markDirty() end end
 
@@ -28,15 +22,6 @@ local function showInfo(text) UIManager:show(InfoMessage:new { text = text }) en
 local function setSetting(browser, key, value)
 	browser.settings[key] = value
 	markDirty(browser)
-end
-
-function Sync.showMaxSyncDialog(browser)
-	UIManager:show(SpinWidget:new {
-		title_text = _("Set maximum sync size"), info_text = _("Set the max number of books to download at a time"),
-		value = browser.settings.sync_max_dl or DEFAULT_MAX_DOWNLOADS, value_min = 0, value_max = MAX_DOWNLOADS_LIMIT,
-		value_step = DOWNLOAD_STEP, value_hold_step = DOWNLOAD_HOLD_STEP, default_value = DEFAULT_MAX_DOWNLOADS,
-		wrap = true, ok_text = _("Save"), callback = function(spin) setSetting(browser, "sync_max_dl", spin.value) end,
-	})
 end
 
 function Sync.showSyncDirChooser(browser)
@@ -49,55 +34,19 @@ function Sync.showSyncDirChooser(browser)
 	}:chooseDir(force_dir)
 end
 
-function Sync.showFiletypesDialog(browser)
-	local dialog
-	local function save()
-		local str = dialog:getInputText()
-		setSetting(browser, "filetypes", str ~= "" and str or nil)
-		UIManager:close(dialog)
-	end
-	dialog = InputDialog:new {
-		title = _("File types to sync"), description = _("A comma separated list of desired filetypes"),
-		input_hint = _("epub, mobi"), input = browser.settings.filetypes,
-		buttons = { {
-			{ text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
-			{ text = _("Save"), is_enter_default = true, callback = save },
-		} },
-	}
-	UIManager:show(dialog)
-	dialog:onShowKeyboard()
-end
-
-function Sync.parseFiletypes(filetypes_str)
-	if not filetypes_str then return nil end
-	local list = {}
-	for filetype in (filetypes_str .. ","):gmatch("([^,]*),") do
-		filetype = util.trim(filetype):lower()
-		list[filetype] = filetype ~= "" and true or nil
-	end
-	return next(list) and list or nil
-end
-
 function Sync.checkAndStartSync(browser, server_idx)
 	if not browser.settings.sync_dir then
 		return showInfo(_("Please choose a folder for sync downloads first.\n\nOpen the menu at the top left of the list of catalogs and tap \"Set sync folder\"."))
 	end
-	local servers_to_sync = {}
-	if server_idx then
-		servers_to_sync[1] = browser.servers[server_idx - 1]
-	else
-		for _, server in ipairs(browser.servers) do
-			if server.sync or server.mirror then servers_to_sync[#servers_to_sync + 1] = server end
-		end
-	end
-	if #servers_to_sync == 0 then
+	local server = server_idx and browser.servers[server_idx - 1]
+	if not server then
 		return showInfo(_("No catalogs are set to sync.\n\nLong-press a catalog, tap Edit and tick “Sync catalog”."))
 	end
 	browser.sync, browser.mirror_results, browser.sync_report = true, {}, nil
 	local info = InfoMessage:new { text = _("Synchronizing lists…") }
 	UIManager:show(info)
 	UIManager:forceRePaint()
-	local ok, err = pcall(function() for _, server in ipairs(servers_to_sync) do Sync.fillPendingSyncs(browser, server) end end)
+	local ok, err = pcall(function() Sync.fillPendingSyncs(browser, server) end)
 	Sync.prunePendingSyncs(browser)
 	Sync.pruneMirrorManifests(browser)
 	UIManager:close(info)
@@ -124,18 +73,16 @@ local function queuePending(browser, file, url, source, entry, metadata_source, 
 end
 
 function Sync.fillPendingSyncs(browser, server)
-	browser.root_catalog_password, browser.root_catalog_raw_names = server.password, server.raw_names
+	browser.root_catalog_password = server.password
 	browser.root_catalog_username, browser.root_catalog_title = server.username, server.title
 	browser.root_catalog_url, browser.sync_server = server.url, server
 	browser.sync_server_list = browser.sync_server_list or {}
-	browser.sync_max_dl = browser.settings.sync_max_dl or DEFAULT_MAX_DOWNLOADS
 	browser.sync_server_list[server.url] = true
-	local file_list = Sync.parseFiletypes(browser.settings.filetypes)
 	if server.mirror then
-		Sync.fillMirrorPendingSyncs(browser, server, file_list)
+		Sync.fillMirrorPendingSyncs(browser, server)
 		return
 	end
-	local new_last_download, dl_count = nil, 1
+	local new_last_download = nil
 	for i, entry in ipairs(Sync.getSyncDownloadList(browser) or {}) do
 		local item = entry
 		if entry.url then
@@ -145,12 +92,9 @@ function Sync.fillPendingSyncs(browser, server)
 		for j, link in ipairs(item.acquisitions) do
 			if i == 1 and j == 1 then new_last_download = link.href end
 			local filetype = Downloads.getFiletype(link)
-			if filetype and (not file_list or file_list[filetype:lower()]) then
-				if dl_count <= browser.sync_max_dl then
-					local file = browser:getLocalDownloadPath(browser:getFileName(entry), filetype, link.href)
-					queuePending(browser, file, link.href, server, entry, item)
-					dl_count = dl_count + 1
-				end
+			if filetype then
+				local file = browser:getLocalDownloadPath(browser:getFileName(entry), filetype, link.href)
+				queuePending(browser, file, link.href, server, entry, item)
 				break
 			end
 		end
@@ -161,9 +105,8 @@ function Sync.fillPendingSyncs(browser, server)
 	end
 end
 
-function Sync.fillMirrorPendingSyncs(browser, server, file_list)
+function Sync.fillMirrorPendingSyncs(browser, server)
 	local sync_dir = browser.settings.sync_dir
-	local max_dl = browser.sync_max_dl or DEFAULT_MAX_DOWNLOADS
 	local manifest = Mirror.load(sync_dir)
 	browser.mirror_results = browser.mirror_results or {}
 	local desired_map, order, complete = Mirror.enumerate(browser, server.url)
@@ -171,7 +114,7 @@ function Sync.fillMirrorPendingSyncs(browser, server, file_list)
 	for _, identity in ipairs(order) do
 		local d = desired_map[identity]
 		local filetype = Downloads.getFiletype(d.link)
-		if filetype and (not file_list or file_list[filetype:lower()]) then
+		if filetype then
 			local target = browser:getLocalDownloadPath(browser:getFileName(d.entry), filetype, d.link.href)
 			full[identity], desired[identity] = { entry = d.entry, link = d.link, file = target }, true
 		end
@@ -179,12 +122,10 @@ function Sync.fillMirrorPendingSyncs(browser, server, file_list)
 	local result = complete and Mirror.reconcile(sync_dir, manifest, server.url, desired)
 		or { deleted = {}, failed = {}, skipped = "incomplete" }
 	if complete then Mirror.save(sync_dir, manifest) end
-	local dl_count = 1
 	for _, identity in ipairs(order) do
 		local d = full[identity]
-		if d and not lfs.attributes(d.file, "mode") and dl_count <= max_dl then
+		if d and not lfs.attributes(d.file, "mode") then
 			queuePending(browser, d.file, d.link.href, server, d.entry, d.entry, identity)
-			dl_count = dl_count + 1
 		end
 	end
 	browser.mirror_results[server.url] = { deleted = result.deleted or {}, failed = result.failed or {}, skipped = result.skipped }
@@ -198,9 +139,9 @@ end
 function Sync.getSyncDownloadList(browser, url_arg)
 	local sync_table = {}
 	local fetch_url = url_arg or browser.sync_server.url
-	local max_dl = browser.sync_max_dl or DEFAULT_MAX_DOWNLOADS
 	local last_download = browser.sync_server.last_download
-	while #sync_table < max_dl do
+	local seen = { [fetch_url] = true }
+	while true do
 		local sub_table = browser:genItemTableFromURL(fetch_url)
 		if #sub_table == 0 then return sync_table end
 		local count = 1
@@ -217,7 +158,8 @@ function Sync.getSyncDownloadList(browser, url_arg)
 			if href then sync_table[#sync_table + 1] = entry end
 		end
 		local next_href = type(sub_table.hrefs) == "table" and sub_table.hrefs.next
-		if not next_href then break end
+		if not next_href or seen[next_href] then break end
+		seen[next_href] = true
 		fetch_url = next_href
 	end
 	return sync_table

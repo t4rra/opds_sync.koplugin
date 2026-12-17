@@ -58,7 +58,7 @@ describe("mirror", function()
 end)
 
 describe("downloads pure helpers", function()
-	local Downloads, Sync
+	local Downloads
 	before_each(function()
 		helper.reset()
 		local registry = { hasProvider = function(_, file, mimetype)
@@ -70,12 +70,11 @@ describe("downloads pure helpers", function()
 			socketutil = { set_timeout = function() end, reset_timeout = function() end }, ["socket.http"] = {}, ["net.http"] = { Errors = {} },
 			["ui/uimanager"] = { show = function() end, close = function() end, scheduleIn = function() end, unschedule = function() end } }
 		for _, name in ipairs({ "ui/widget/buttondialog", "ui/widget/confirmbox", "ui/widget/infomessage", "ui/widget/inputdialog", "ui/widget/spinwidget", "ui/bidi", "ui/downloadmgr", "ui/progress_dialog", "ui/trapper" }) do stubs[name] = {} end
-		Sync = helper.load("sync", stubs); Downloads = helper.load("downloads", stubs)
+		Downloads = helper.load("downloads", stubs)
 	end)
 	after_each(helper.reset)
 
-	it("parses sync filetypes, builds local paths and derives filetypes from href/MIME", function()
-		same({ epub = true, pdf = true }, Sync.parseFiletypes(" EPUB, , pdf ,epub,")); is_nil(Sync.parseFiletypes(nil)); is_nil(Sync.parseFiletypes("  , , "))
+	it("builds local paths and derives file extensions from href/MIME", function()
 		local sync_browser = { sync = true, settings = { sync_dir = "/sync" }, getServerFileName = function() return "should-not-be-used.epub" end }
 		eq("/sync/Dune.epub", Downloads.localPath(sync_browser, "Dune", "EPUB", "https://x/book")); eq("/sync/AC_DC.epub", Downloads.localPath(sync_browser, "AC/DC", "epub", "https://x/book"))
 		local asked; local browser = { sync = false, settings = {}, getServerFileName = function(_, url, filetype) asked = { url, filetype }; return "Server Name.epub" end }

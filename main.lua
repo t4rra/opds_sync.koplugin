@@ -2,7 +2,6 @@ local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
-local NetworkMgr = require("ui/network/manager")
 local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -33,7 +32,7 @@ function OPDS:init()
 	manager:initializeDefaults()
 	self.updated = manager.is_first_run or nil
 	-- Raw catalog, queue and pending-sync keys share the flat settings table so edits flush with it.
-	local defaults = { servers = Settings.DEFAULT_SERVERS, downloads = {}, pending_syncs = {} }
+	local defaults = { servers = {}, downloads = {}, pending_syncs = {} }
 	for key, default in pairs(defaults) do
 		local value = self.opds_settings:readSetting(key)
 		if value == nil then
@@ -102,8 +101,6 @@ end
 function OPDS:onDispatcherRegisterActions()
 	local actions = {
 		opdssync_show_catalog = { event = "ShowOPDSSyncCatalog", title = _("OPDS Sync Catalog") },
-		opdssync_sync_all = { event = "StartOPDSSyncAllCatalogs", title = _("OPDS Sync: Sync all catalogs") },
-		opdssync_force_sync_all = { event = "StartOPDSForceSyncAllCatalogs", title = _("OPDS Sync: Force sync all catalogs") },
 	}
 	for id, action in pairs(actions) do
 		action.category = "none"
@@ -145,23 +142,6 @@ function OPDS:_createBrowserInstance()
 	}
 end
 
-function OPDS:_startSyncFromDispatcher(force_sync)
-	NetworkMgr:runWhenConnected(function()
-		-- Syncing overwrites browser credentials, so use a separate hidden browser and never self.opds_browser.
-		local browser = self:_createBrowserInstance()
-		browser.sync_force = force_sync
-		browser:checkSyncDownload()
-	end)
-end
-
-function OPDS:onStartOPDSSyncAllCatalogs()
-	self:_startSyncFromDispatcher(false)
-end
-
-function OPDS:onStartOPDSForceSyncAllCatalogs()
-	self:_startSyncFromDispatcher(true)
-end
-
 function OPDS:addToMainMenu(menu_items)
 	if self.ui.document then return end
 	menu_items.opdssync = {
@@ -182,7 +162,6 @@ end
 function OPDS:onShowOPDSSyncCatalog()
 	self.opds_browser = self:_createBrowserInstance()
 	UIManager:show(self.opds_browser)
-	self.opds_browser:openDefaultCatalog()
 end
 
 function OPDS:showFileDownloadedDialog(file)

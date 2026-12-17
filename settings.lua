@@ -32,15 +32,6 @@ Settings.DEFAULTS = {
 	info_color = "dark_gray",
 }
 
-Settings.DEFAULT_SERVERS = {
-	{ title = "Project Gutenberg", url = "https://m.gutenberg.org/ebooks.opds/?format=opds" },
-	{ title = "Standard Ebooks", url = "https://standardebooks.org/feeds/opds" },
-	{ title = "ManyBooks", url = "http://manybooks.net/opds/index.php" },
-	{ title = "Internet Archive", url = "https://bookserver.archive.org/" },
-	{ title = "textos.info (Spanish)", url = "https://www.textos.info/catalogo.atom" },
-	{ title = "Gallica (French)", url = "https://gallica.bnf.fr/opds" },
-}
-
 Settings.COVER_SIZE_PRESETS = {
 	{ name = "Compact", description = "8 books per page", ratio = 0.08 },
 	{ name = "Regular", description = "6 books per page (default)", ratio = 0.10 },

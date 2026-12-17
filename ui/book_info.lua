@@ -113,7 +113,7 @@ function BookInfoDialog.build(browser, item)
 	CoverLoader.defer(browser)
 	CoverLoader.stopPrefetch(browser)
 	local dialog, cover_batch, halt_cover_loading, dialog_closed = nil, nil, nil, false
-	browser._custom_filename = not browser.root_catalog_raw_names and (browser._custom_filename or UIUtils.defaultFilename(item)) or nil
+	browser._custom_filename = browser._custom_filename or UIUtils.defaultFilename(item)
 	local downloadable, format_labels = {}, {}
 	for __, acquisition in ipairs(item.acquisitions) do
 		local filetype = acquisition.type ~= "borrow" and Downloads.getFiletype(acquisition)

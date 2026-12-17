@@ -2,7 +2,6 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local CheckButton = require("ui/widget/checkbutton")
 local InputDialog = require("ui/widget/inputdialog")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
-local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local _ = require("gettext")
@@ -30,22 +29,11 @@ function OPDSMenuBuilder.buildOPDSMenu(browser)
 	local dialog
 	local function getDialog() return dialog end
 	local function actionRow(text, action) return closeRow(getDialog, text, action) end
-	local function syncRow(text, force)
-		return actionRow(text, function()
-			NetworkMgr:runWhenConnected(function()
-				browser.sync_force = force
-				browser:checkSyncDownload()
-			end)
-		end)
-	end
 	dialog = ButtonDialog:new {
 		shrink_unneeded_width = true, anchor = anchorFor(browser),
 		buttons = {
 			actionRow(_("Add catalog"), function() browser:addEditCatalog() end), {},
-			syncRow(_("Sync all catalogs"), false), syncRow(_("Force sync all catalogs"), true),
-			actionRow(_("Set max number of files to sync"), function() browser:setMaxSyncDownload() end),
 			actionRow(_("Set sync folder"), function() browser:setSyncDir() end),
-			actionRow(_("Set file types to sync"), function() browser:setSyncFiletypes() end),
 		},
 	}
 	return dialog
@@ -72,7 +60,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 	}
 	if item then fields[1].text, fields[2].text, fields[3].text, fields[4].text = item.text, item.url, item.username, item.password end
 	local headers = RequestHeaders.copy(item and item.headers) or {}
-	local dialog, raw_names, sync_catalog, mirror_sync
+	local dialog, sync_catalog, mirror_sync
 	local function headersButtonText() return #headers == 0 and _("Headers") or T(_("Headers (%1)"), #headers) end
 	local function editHeaders()
 		local headers_dialog
@@ -112,8 +100,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 			return
 		end
 		new_fields[2] = validated_url_or_error
-		new_fields[5], new_fields[6], new_fields[7] = raw_names.checked or nil, sync_catalog.checked or nil, headers
-		new_fields[8] = mirror_sync.checked or nil
+		new_fields[5], new_fields[6], new_fields[7] = sync_catalog.checked or nil, headers, mirror_sync.checked or nil
 		browser:editCatalogFromInput(new_fields, item)
 		UIManager:close(dialog)
 	end
@@ -126,7 +113,6 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 		} },
 	}
 	local function checkButton(text, checked, callback) return CheckButton:new { text = text, checked = checked, parent = dialog, callback = callback } end
-	raw_names = checkButton(_("Use server filenames"), item and item.raw_names)
 	sync_catalog = checkButton(_("Sync catalog"), item and item.sync, function()
 		if sync_catalog.checked then
 			mirror_sync:enable()
@@ -136,7 +122,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 	end)
 	mirror_sync = checkButton(_("Mirror Sync"), item and item.mirror == true)
 	mirror_sync.enabled = item and item.sync and true or false
-	for __, widget in ipairs({ raw_names, sync_catalog, mirror_sync }) do dialog:addWidget(widget) end
+	for __, widget in ipairs({ sync_catalog, mirror_sync }) do dialog:addWidget(widget) end
 	return dialog
 end
 local function confirmInputDialog(title, opts, confirm_text, onConfirm)
@@ -156,7 +142,7 @@ function OPDSMenuBuilder.buildSubCatalogDialog(browser, item_url)
 		if name ~= "" then
 			UIManager:close(dialog)
 			local username, password = Http.basicCredentialsFor(item_url, browser.root_catalog_url, browser.root_catalog_username, browser.root_catalog_password)
-			browser:editCatalogFromInput({ name, item_url, username, password, browser.root_catalog_raw_names, nil, Http.customHeadersFor(item_url) }, nil, true)
+			browser:editCatalogFromInput({ name, item_url, username, password, nil, Http.customHeadersFor(item_url), nil }, nil, true)
 		end
 	end)
 end

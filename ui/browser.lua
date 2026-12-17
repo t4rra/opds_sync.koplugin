@@ -41,7 +41,7 @@ local function mapperContext(browser)
 end
 local function setRootCatalog(browser, root)
 	browser.root_catalog_title = root.text
-	for __, key in ipairs({ "url", "username", "password", "raw_names" }) do browser["root_catalog_" .. key] = root[key] end
+	for __, key in ipairs({ "url", "username", "password" }) do browser["root_catalog_" .. key] = root[key] end
 end
 local function showKeyboard(dialog)
 	UIManager:show(dialog)
@@ -217,10 +217,6 @@ function OPDSBrowser:openCatalog(item)
 		self:updateCatalog(item.url, false, { context = context, title = item.text or self.catalog_title or self.root_catalog_title, root = root and item or nil })
 	end)
 end
-function OPDSBrowser:openDefaultCatalog()
-	local server = #self.paths == 0 and Catalog.findDefault(self.servers)
-	if server then self:openCatalog(Catalog.buildRootEntry(server)) end
-end
 function OPDSBrowser:onMenuHold(item)
 	if #self.paths > 0 or item.idx == 1 then return true end
 	local dialog
@@ -241,7 +237,7 @@ function OPDSBrowser:onMenuHold(item)
 	dialog = require("ui/widget/buttondialog"):new {
 		title = item.text, title_align = "center",
 		buttons = {
-			{ { text = _("Force sync"), callback = sync(true) }, { text = _("Sync"), callback = sync(false) } },
+			{ { text = _("Re-sync all"), callback = sync(true) }, { text = _("Sync new"), callback = sync(false) } },
 			{},
 			{
 				{ text = _("Delete"), callback = function()
@@ -335,12 +331,10 @@ end
 function OPDSBrowser:confirmDownloadDownloadList() UIManager:show(DownloadDialogs.buildDownloadAllConfirmation(self)) end
 function OPDSBrowser:confirmClearDownloadList() UIManager:show(DownloadDialogs.buildClearQueueConfirmation(self)) end
 function OPDSBrowser:showDownloadListItemDialog(item) return DownloadDialogs.buildDownloadListItemDialog(self, item) end
-function OPDSBrowser:setMaxSyncDownload() require("sync").showMaxSyncDialog(self) end
 function OPDSBrowser:setSyncDir() require("sync").showSyncDirChooser(self) end
-function OPDSBrowser:setSyncFiletypes() require("sync").showFiletypesDialog(self) end
 function OPDSBrowser:getFileName(item)
 	local original = require("util").replaceAllInvalidChars(item.author and (item.author .. " - " .. item.title) or item.title)
-	return (not self.root_catalog_raw_names) and original or nil, original
+	return original, original
 end
 function OPDSBrowser:updateFieldInCatalog(item, name, value)
 	Catalog.updateField(item, name, value)

@@ -1,7 +1,6 @@
 local ButtonDialog = require("ui/widget/buttondialog")
 local SpinWidget = require("ui/widget/spinwidget")
 local UIManager = require("ui/uimanager")
-local Catalog = require("catalog")
 local Covers = require("covers")
 local CoverLoader = require("cover_loader")
 local Settings = require("settings")
@@ -218,23 +217,6 @@ end
 local function choiceItem(text, checked_func, callback)
 	return { text = text, checked_func = checked_func, callback = callback }
 end
-local function buildDefaultCatalogItems(plugin)
-	local function choose(server)
-		Catalog.setDefault(plugin.servers, server)
-		plugin.opds_settings:flush()
-		UIUtils.info(server and T(_("%1 will open when you browse catalogs.\n\nPress Back to return to the list of catalogs."), server.title)
-			or _("The list of catalogs will be shown when you browse catalogs."), 2)
-	end
-	local items = {
-		{ text = _("None (show the list of catalogs)"), radio = true, separator = true,
-			checked_func = function() return Catalog.findDefault(plugin.servers) == nil end, callback = function() choose(nil) end },
-	}
-	for __, server in ipairs(plugin.servers) do
-		items[#items + 1] = { text = server.title, radio = true, callback = function() choose(server) end,
-			checked_func = function() return server.is_default == true end }
-	end
-	return items
-end
 function SettingsMenu.create(plugin)
 	local function menu(text, ...) return { text = text, sub_item_table = { ... } } end
 	local function action(text, callback) return { text = text, callback = callback } end
@@ -254,12 +236,7 @@ function SettingsMenu.create(plugin)
 	local function toggle(key, text, check, on_text, off_text, timeout, after) return toggleItem(plugin, key, text, check, on_text, off_text, timeout, after) end
 	return {
 		action(_("Browse Catalogs"), function() plugin:onShowOPDSSyncCatalog() end),
-		action(_("Sync all catalogs"), function() plugin:onStartOPDSSyncAllCatalogs() end),
 		menu(_("Settings"),
-			{ text_func = function()
-				local server = Catalog.findDefault(plugin.servers)
-				return server and T(_("Default Catalog: %1"), server.title) or _("Default Catalog")
-			end, sub_item_table_func = function() return buildDefaultCatalogItems(plugin) end },
 			menu(_("Cover Settings"),
 				toggle("prefer_large_covers", _("Prefer Large Covers"), is_true,
 					_("High-quality cover source enabled.\n\nChanges apply on next catalog browse."), _("Fast thumbnail cover source enabled.\n\nChanges apply on next catalog browse."), 2),

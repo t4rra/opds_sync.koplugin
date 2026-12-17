@@ -77,7 +77,7 @@ describe("feed", function()
 		same({ series_index = "2a" }, Entry.getMetadata({ series_index = " 2a " }))
 	end)
 
-	it("catalog validates URLs, builds root entries/items, edits defaults/checkpoints and deletes/finds", function()
+	it("catalog validates URLs, builds root entries/items, edits checkpoints and deletes/finds", function()
 		local Catalog = fresh("catalog")
 		local function numbered(menu) for i, e in ipairs(menu) do e.idx = i end; return menu end
 		local function fields(o)
@@ -90,32 +90,29 @@ describe("feed", function()
 			{ "http://exa mple.org/x", "Invalid hostname format" }, { "http://fe80::1/x", "Invalid hostname format" }, { "http://a.opds:65536/x", "Invalid port" } }) do same({ false, c[2] }, { Catalog.validateUrl(c[1]) }, c[1]) end
 		local Localized = fresh("catalog", { gettext = function(text) return "<" .. text .. ">" end }); eq("<URL cannot be empty>", select(2, Localized.validateUrl(""))); Catalog = fresh("catalog")
 		local headers = { { name = "X-Api-Key", value = "k" } }
-		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/opds", username = "ann", password = "pw", raw_names = true, headers = headers, sync = true, mirror = true })
+		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/opds", username = "ann", password = "pw", headers = headers, sync = true, mirror = true })
 		same({ "\u{f46a} \u{f2c0}", "Lib", "ann", "pw" }, { entry.mandatory, entry.text, entry.username, entry.password }); same(headers, entry.headers)
-		is_true(entry.raw_names and entry.sync and entry.mirror)
+		is_true(entry.sync and entry.mirror)
 		same({ "", "\u{f46a} " }, { Catalog.buildRootEntry({ title = "Bare", url = "http://x/opds" }).mandatory,
 			Catalog.buildRootEntry({ title = "M", url = "u", mirror = true }).mandatory })
 		local menu = Catalog.rootItems({ { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds" } }, { {}, {}, {} })
 		same({ "Downloads", "A", "B", 3 }, { menu[1].text, menu[2].text, menu[3].text, menu[1].mandatory })
 		local servers = {}; menu = numbered(Catalog.rootItems(servers, {}))
-		local idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "New", "example.org/opds", "me", "secret", true, true, headers, true }))
+		local idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "New", "example.org/opds", "me", "secret", true, headers, true }))
 		same({ 2, 2, true }, { idx, itemnumber, refresh }); same({ "http://example.org/opds", "me", "secret" }, { servers[1].url, servers[1].username, servers[1].password })
-		is_true(servers[1].raw_names and servers[1].sync and servers[1].mirror); headers[1].value = "changed"; same({ "k", menu[2] }, { servers[1].headers[1].value, Catalog.buildRootEntry(servers[1]) })
-		local a, b = { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds", username = "old", password = "oldpw", sync = true, is_default = true,
+		is_true(servers[1].sync and servers[1].mirror); headers[1].value = "changed"; same({ "k", menu[2] }, { servers[1].headers[1].value, Catalog.buildRootEntry(servers[1]) })
+		local a, b = { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds", username = "old", password = "oldpw", sync = true,
 			last_download = "http://b.opds/book/9", headers = { { name = "X-Old", value = "1" } } }
 		servers = { a, b, { title = "C", url = "http://c.opds" } }; menu = numbered(Catalog.rootItems(servers, {}))
-		idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "B renamed", "b.opds", "", "", nil, nil, {} }), menu[3])
+		idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "B renamed", "b.opds", "", "", nil, {} }), menu[3])
 		same({ 3, -1, true }, { idx, itemnumber, refresh }); same({ "B renamed", "http://b.opds" }, { servers[2].title, servers[2].url })
-		is_nil(servers[2].username or servers[2].password or servers[2].sync or servers[2].headers); same({ true, "http://b.opds/book/9", "B renamed", "" }, { servers[2].is_default, servers[2].last_download, menu[3].text, menu[3].mandatory })
-		Catalog.edit(servers, menu, fields({ "B moved", "https://moved.opds" }), menu[3]); is_nil(servers[2].last_download); is_true(servers[2].is_default)
-		is_false(select(3, Catalog.edit(servers, menu, fields(), menu[2], true))); is_nil(servers[1].is_default)
+		is_nil(servers[2].username or servers[2].password or servers[2].sync or servers[2].headers); same({ "http://b.opds/book/9", "B renamed", "" }, { servers[2].last_download, menu[3].text, menu[3].mandatory })
+		Catalog.edit(servers, menu, fields({ "B moved", "https://moved.opds" }), menu[3]); is_nil(servers[2].last_download); is_nil(servers[2].sync)
+		is_false(select(3, Catalog.edit(servers, menu, fields(), menu[2], true)))
 		servers = { { title = "A", url = "http://a.example/opds" }, { title = "B", url = "http://b.example/opds" }, { title = "C", url = "http://c.example/opds" } }
 		menu = numbered(Catalog.rootItems(servers, {})); same(menu, Catalog.delete(servers, menu, menu[3])); same({ "A", "C", "Downloads", "A", "C" }, { servers[1].title, servers[2].title, menu[1].text, menu[2].text, menu[3].text })
 		local first = { title = "Same", url = "http://same.example/opds" }; local found, index = Catalog.findByUrl({ first, { title = "Same", url = "http://same.example/opds" } }, "http://same.example/opds")
 		same({ first, 1 }, { found, index }); is_nil(Catalog.findByUrl({ first }, "http://same.example/opds/")); Catalog.updateField(first, "sync", true); is_true(first.sync)
-		local x, y, z = { sync = true }, {}, {}; x.is_default, y.is_default = true, true; same({ x, 1 }, { Catalog.findDefault({ x, y, z }) })
-		Catalog.setDefault({ x, y, z }, z); same({ nil, nil, true }, { x.is_default, y.is_default, z.is_default }); Catalog.setDefault({ x, y, z }, nil); is_nil(z.is_default)
-		local enabled = Catalog.getSyncEnabledCatalogs({ x, { title = "B" }, { title = "C", mirror = true } }); same({ true, "C" }, { enabled[1].sync, enabled[2].title }); same({}, Catalog.getSyncEnabledCatalogs({ { title = "B" } }))
 	end)
 
 	it("opds2 maps localized publications, acquisitions, images, groups and shelves", function()

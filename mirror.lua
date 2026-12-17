@@ -2,7 +2,7 @@
 local logger = require("logger")
 local lfs = require("libs/libkoreader-lfs")
 local Mirror = {
-	MANIFEST_NAME = ".opds_plus_mirror.lua",
+	MANIFEST_NAME = ".opds_sync_mirror.lua",
 	MANIFEST_VERSION = 1,
 	MAX_PAGES = 500,
 	MAX_SUBFEED_DEPTH = 2,
@@ -57,7 +57,7 @@ function Mirror.save(sync_dir, manifest)
 		local mode = lfs.symlinkattributes(path, "mode")
 		if mode == "directory" then error("manifest path is a directory") end
 		local file = assert(io.open(tmp, "wb"))
-		assert(file:write("-- OPDS Plus mirror manifest\nreturn " .. serialize({ data = manifest }) .. "\n"))
+		assert(file:write("-- OPDS Sync mirror manifest\nreturn " .. serialize({ data = manifest }) .. "\n"))
 		assert(file:close())
 		if mode == "file" then pcall(os.rename, path, path .. ".old") end
 		assert(os.rename(tmp, path))

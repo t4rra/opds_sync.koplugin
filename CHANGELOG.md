@@ -1,6 +1,6 @@
 # Changelog
 
-Fork-only changes for the t4rra fork of OPDS Plus, starting from upstream 1.6.0.
+Fork-only changes for the t4rra fork of OPDS Sync, starting from upstream 1.6.0.
 For upstream history before 1.6.0, see
 [greywolf1499/opds_plus.koplugin](https://github.com/greywolf1499/opds_plus.koplugin).
 
@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Renamed the plugin and repository from OPDS Plus to OPDS Sync.
 - Download batches for sync and the queue fetch up to three books in parallel from a
   shared live queue, stage each file as `.part`, and rename it into place only on success.
 - Live batch progress shows one aggregate line with completed count, total bytes and
@@ -23,7 +24,7 @@ First release of the t4rra fork, based on upstream 1.6.0.
 ### Added
 
 - **Mirror Sync**: per-catalog option to delete locally downloaded files that disappear
-  from the server catalog, using a `.opds_plus_mirror.lua` manifest in the sync folder.
+  from the server catalog, using a `.opds_sync_mirror.lua` manifest in the sync folder.
   Only tracked files inside the sync folder are removed; empty or unreadable feeds and
   symlinks are handled safely.
 - **Catalog metadata with downloads**: save catalog title, authors, series, series index,
@@ -43,5 +44,5 @@ First release of the t4rra fork, based on upstream 1.6.0.
 - **Documentation and versioning**: fork-specific README and changelog, fork version
   numbering, and release metadata updates.
 
-[Unreleased]: https://github.com/t4rra/opds_plus.koplugin/compare/v1.7.0-t4rra.1...HEAD
-[1.7.0-t4rra.1]: https://github.com/t4rra/opds_plus.koplugin/releases/tag/v1.7.0-t4rra.1
+[Unreleased]: https://github.com/t4rra/opds_sync.koplugin/compare/v1.7.0-t4rra.1...HEAD
+[1.7.0-t4rra.1]: https://github.com/t4rra/opds_sync.koplugin/releases/tag/v1.7.0-t4rra.1

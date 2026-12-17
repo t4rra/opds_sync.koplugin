@@ -7,7 +7,7 @@ local UriTemplate = require("lib.uri_template")
 local Entry = require("feed.entry")
 local Opds2 = {}
 
-local SHELF_FRAGMENT = "#opdsplus-group="
+local SHELF_FRAGMENT = "#opdssync-group="
 local hasText = Entry.hasText
 
 local function list(value)
@@ -32,7 +32,7 @@ end
 
 function Opds2.shelfIndex(item_url)
 	if type(item_url) ~= "string" then return nil end
-	return tonumber(item_url:match("#opdsplus%-group=(%d+)$"))
+	return tonumber(item_url:match("#opdssync%-group=(%d+)$"))
 end
 
 local function uiLanguage()

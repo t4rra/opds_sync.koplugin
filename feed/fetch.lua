@@ -176,7 +176,7 @@ function FeedFetch.parseFeed(item_url, username, password, debug_callback, state
 	local base = response_url or item_url
 	authentication_link = authentication_link or AuthDocument.feedLink(parsed)
 	if authentication_link then
-		parsed._opdsplus_authentication = { url = Url.buildAbsolute(base, authentication_link), source = base }
+		parsed._opdssync_authentication = { url = Url.buildAbsolute(base, authentication_link), source = base }
 	end
 	return parsed
 end

@@ -109,7 +109,7 @@ end
 
 function Sync:failure(message)
 	self:pause()
-	logger.warn("OPDS+ stream synchronization paused")
+	logger.warn("OPDS Sync stream synchronization paused")
 	info((message or _("Could not synchronize reading progress.")) .. "\n\n"
 		.. _("Progress is saved locally. Reopen this stream to retry synchronization."))
 end

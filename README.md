@@ -1,86 +1,78 @@
-# OPDS Plus
+# OPDS Sync
 
-OPDS Plus is a KOReader plugin that browses OPDS catalogs with book covers, list and grid
-views, search, downloads, queueing and catalog sync. It supports both Atom (OPDS 1) and
-JSON (OPDS 2.0) feeds, plus Kavita and Komga libraries.
+KOReader plugin for browsing OPDS 1/Atom and OPDS 2.0 catalogs, including Kavita and
+Komga libraries. Supports covers, list/grid views, search, downloads, queues and catalog
+sync.
 
 This is the `t4rra` fork of
 [greywolf1499/opds_plus.koplugin](https://github.com/greywolf1499/opds_plus.koplugin),
-starting from upstream 1.6.0.
-
-## Fork highlights
-
-- **Mirror sync**: a per-catalog option that removes locally downloaded files when their
-  catalog entries disappear on the server. Only files tracked in the sync folder's
-  `.opds_plus_mirror.lua` manifest are touched; an empty or unreadable feed deletes nothing.
-- **Parallel downloads and live progress**: sync batches and queue downloads use up to
-  three background workers with aggregate progress (`done of total · MB downloaded · speed`).
-  Files are staged as `.part` and renamed only when complete.
-- **Catalog metadata with downloads**: options and series details from the catalog are saved
-  as KOReader custom metadata for downloaded books, filling only missing fields. Stale
-  book-information cache entries are invalidated after download.
-- **Search-tab menu**: the OPDS Plus entry lives in KOReader's search tab, with a sync-all
-  shortcut and the existing gesture actions.
+based on upstream 1.6.0.
 
 ## Features
 
-- Browse OPDS 1/Atom and OPDS 2.0 catalogs with automatic format detection, shelves,
-  groups, facets, pagination and OpenSearch.
-- List and grid views with cover size, grid columns, border and font customization.
-- Disk-backed cover cache, configurable cache size/TTL, optional large-cover preference,
-  parallel cover loading, navigation-entry thumbnails and optional neighbor prefetch.
-- Book info dialog with cover preview, author, series, publisher, date, language, formats,
+- **Browse**: automatic format detection, shelves, groups, facets, pagination and
+  OpenSearch.
+- **Views**: list and grid layouts with cover size, columns, border and font options.
+- **Covers**: disk-backed cache with configurable size/TTL, parallel loading,
+  navigation-entry thumbnails and optional neighbor prefetch.
+- **Book info**: cover preview, author, series, publisher, date, language, formats,
   description and download/stream actions.
-- Synchronization with per-catalog sync/force options, sync folder, maximum download count,
-  filetype filtering, optional mirror sync and an end-of-sync summary.
-- Page streaming for Kavita and Komga with local resume positions and opt-in two-way
-  progress synchronization on per-catalog consent.
-- Per-catalog username/password, custom HTTP headers (for example Cloudflare Access
-  gateways) and authentication document discovery. OAuth login is not supported.
-- Built-in update checker with weekly checks, release notes, rollback and checksum/size
-  verification. Automatic checks never enable Wi-Fi or install without confirmation.
-- Default catalogs include Project Gutenberg, Standard Ebooks, ManyBooks, Internet Archive,
+- **Downloads and sync**: per-catalog sync/force options, sync folder, download limit,
+  filetype filter and end-of-sync summary. Sync and queue downloads run up to three
+  background workers with aggregate progress; files are staged as `.part` and renamed
+  when complete.
+- **Mirror sync**: optional per-catalog removal of local files whose catalog entries
+  disappear. Only files tracked in the sync folder's `.opds_sync_mirror.lua` manifest
+  are touched, and an empty or unreadable feed deletes nothing.
+- **Metadata**: catalog options and series details are saved as KOReader custom metadata
+  for downloaded books, filling missing fields only. Stale book-information cache entries
+  are invalidated after download.
+- **Streaming**: page streaming for Kavita and Komga with local resume positions and
+  opt-in two-way progress sync per catalog.
+- **Auth**: per-catalog username/password, custom HTTP headers (for example Cloudflare
+  Access) and authentication document discovery. OAuth is not supported.
+- **Updates**: weekly update checks with release notes, rollback and checksum/size
+  verification. Checks never enable Wi-Fi or install without confirmation.
+- **Default catalogs**: Project Gutenberg, Standard Ebooks, ManyBooks, Internet Archive,
   textos.info and Gallica.
+- **Search tab**: OPDS Sync appears in KOReader's search tab with a sync-all shortcut and
+  existing gesture actions.
 - Requires KOReader v2025.10 or newer.
 
 ## Install and update
 
-Download `opds_plus.koplugin.zip` from the
-[releases page](https://github.com/t4rra/opds_plus.koplugin/releases) and extract it into
-KOReader's plugin directory, for example `koreader/plugins/` on Kindle, Kobo and
-PocketBook, `~/.config/koreader/plugins/` on Linux, or the platform equivalent. The zip
-contains one `opds_plus.koplugin` folder; keep that folder name intact and restart
-KOReader.
+Download `opds_sync.koplugin.zip` from the
+[releases page](https://github.com/t4rra/opds_sync.koplugin/releases) and extract it into
+KOReader's plugin directory (`koreader/plugins/` on Kindle, Kobo and PocketBook;
+`~/.config/koreader/plugins/` on Linux, or the platform equivalent). The zip contains one
+`opds_sync.koplugin` folder; keep the folder name and restart KOReader.
 
-To update from inside KOReader, open **OPDS Plus Catalog → Settings → Updates** and tap
-**Check for updates**. From upstream 1.4.0 onward, updates install themselves and can be
-rolled back. A linked directory or `.git` checkout is treated as a development install:
-update it with `git pull` or enable the development-install option in settings.
+In KOReader, open **OPDS Sync Catalog → Settings → Updates** and tap **Check for
+updates**. From upstream 1.4.0 onward, updates install themselves and can be rolled back.
+A linked directory or `.git` checkout is treated as a development install: update it with
+`git pull` or enable the development-install option in settings.
 
-## Quick usage
+## Usage
 
-Open **OPDS Plus Catalog** from KOReader's search tab (or a configured gesture). Pick a
-catalog, browse folders/books, and tap a book for details and download choices. Long-press
-a catalog to edit, delete, sync or force-sync it. Settings cover default catalog, cover
-size/cache, view layout, fonts, text size, sync folder and filetypes, and updates. An
-existing catalog can be opened as a subcatalog or have custom `Name: value` headers added
-in its edit dialog.
+Open **OPDS Sync Catalog** from KOReader's search tab or a configured gesture. Pick a
+catalog, browse folders and books, and tap a book for details and download options.
+Long-press a catalog to edit, delete, sync or force-sync it. An existing catalog can be
+opened as a subcatalog or given custom `Name: value` headers in its edit dialog.
 
-Settings live in `<KOReader data dir>/settings/opdsplus.lua`; cached covers and temporary
-download progress files live under the KOReader data directory.
+Settings live in `<KOReader data dir>/settings/opdssync.lua`. Covers and temporary
+download progress files are stored under the KOReader data directory.
 
 ## Security notes
 
 - Catalog usernames, passwords, Kavita API keys in addresses and custom headers are saved
-  as plain text in `opdsplus.lua`. Treat that file like a password; passwords sent over
-  `http://` are not encrypted.
+  as plain text in `opdssync.lua`. Passwords sent over `http://` are not encrypted.
 - Credentials and custom headers are scoped to the catalog's origin (scheme, host and
-  port) and are not inherited by redirects or foreign links. Linked authentication-document
+  port) and are not inherited by redirects or foreign links. Authentication-document
   discovery is anonymous over same-origin HTTPS without catalog credentials or headers.
 - Update checks contact GitHub (`api.github.com`) with the plugin version in `User-Agent`.
-  Downloads must come from this repository's GitHub releases over verified HTTPS, match
-  GitHub's published size and SHA-256 checksum, pass archive/version validation, and are
-  swapped in without modifying the installed copy on failure.
+  Downloads come from this repository's GitHub releases over HTTPS and must match
+  GitHub's published size, SHA-256 checksum and archive/version validation. The installed
+  copy is not modified if an update fails.
 
 ## Development
 
@@ -96,8 +88,8 @@ python3 scripts/build_release.py --tag vX.Y.Z   # build dist/ zip and checksum
 ```
 
 The release archive ships only runtime plugin files plus `LICENSE`, `README.md` and
-`CHANGELOG.md`; development directories such as `spec` and `scripts` are excluded.
-CI lints, runs the specs, builds the archive and runs the specs against the packaged copy.
+`CHANGELOG.md`; development directories such as `spec` and `scripts` are excluded. CI
+lints, runs the specs, builds the archive and runs the specs against the packaged copy.
 
 ## Credits and license
 

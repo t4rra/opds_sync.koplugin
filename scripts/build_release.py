@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the release archive: dist/opds_plus.koplugin.zip and dist/opds_plus.koplugin.zip.sha256.
+"""Build the release archive: dist/opds_sync.koplugin.zip and dist/opds_sync.koplugin.zip.sha256.
 
 Only the paths in SHIPPED are packaged, and only the files git tracks or would add, so editor leftovers and
 ignored files never ship. A Lua file in a directory that is neither shipped nor listed in NON_RUNTIME fails
@@ -9,7 +9,7 @@ The archive is deterministic: sorted entries, fixed permissions, and the time of
 SOURCE_DATE_EPOCH) on every entry, so the same commit gives the same bytes with the same zlib.
 
 Usage: scripts/build_release.py [--tag vX.Y.Z]
-  --tag  also require the tag to match VERSION in opds_plus_version.lua and the newest CHANGELOG.md entry
+  --tag  also require the tag to match VERSION in opds_sync_version.lua and the newest CHANGELOG.md entry
          (an empty value skips the check), and write that entry to dist/RELEASE_NOTES.md, the body of the
          GitHub release
 
@@ -27,13 +27,13 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = "opds_plus.koplugin"
+NAME = "opds_sync.koplugin"
 
 # What the release ships, relative to the repository root.
 SHIPPED = (
     "main.lua",
     "_meta.lua",
-    "opds_plus_version.lua",
+    "opds_sync_version.lua",
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
@@ -57,7 +57,7 @@ SHIPPED = (
 # Top-level directories that hold Lua code but are not part of the plugin.
 NON_RUNTIME = ("spec", "scripts", "tools", "docs")
 # Without these KOReader cannot load the plugin.
-REQUIRED = ("main.lua", "_meta.lua", "opds_plus_version.lua")
+REQUIRED = ("main.lua", "_meta.lua", "opds_sync_version.lua")
 
 DOS_EPOCH = 315532800  # zip timestamps cannot be earlier than 1980-01-01
 
@@ -78,16 +78,16 @@ def git_files(*pathspec):
 
 
 def read_version():
-    text = (ROOT / "opds_plus_version.lua").read_text(encoding="utf-8")
+    text = (ROOT / "opds_sync_version.lua").read_text(encoding="utf-8")
     match = re.search(r'VERSION\s*=\s*"([^"]+)"', text)
     if not match or not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", match.group(1)):
-        raise BuildError("opds_plus_version.lua has no valid VERSION")
+        raise BuildError("opds_sync_version.lua has no valid VERSION")
     return match.group(1)
 
 
 def check_tag(tag, version, changelog):
     if tag != "v" + version:
-        raise BuildError(f"tag {tag} does not match VERSION {version} in opds_plus_version.lua")
+        raise BuildError(f"tag {tag} does not match VERSION {version} in opds_sync_version.lua")
     match = re.search(r"^## \[(\d[^\]]*)\]", changelog, re.MULTILINE)
     newest = match.group(1) if match else None
     if newest != version:
@@ -207,7 +207,7 @@ def build(tag):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build the OPDS Plus release archive.")
+    parser = argparse.ArgumentParser(description="Build the OPDS Sync release archive.")
     parser.add_argument("--tag", default="", help="release tag to verify, such as v1.4.0")
     args = parser.parse_args()
     try:

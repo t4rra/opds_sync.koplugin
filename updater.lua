@@ -9,15 +9,15 @@ local Tls = require("lib.tls")
 
 local OtaUpdater = {
 	restart_pending = false,
-	REPOSITORY = "t4rra/opds_plus.koplugin",
-	ASSET_NAME = "opds_plus.koplugin.zip",
-	ARCHIVE_PREFIX = "opds_plus.koplugin",
+	REPOSITORY = "t4rra/opds_sync.koplugin",
+	ASSET_NAME = "opds_sync.koplugin.zip",
+	ARCHIVE_PREFIX = "opds_sync.koplugin",
 	MAX_ASSET_SIZE = 16 * 1024 * 1024,
 	MAX_API_BYTES = 1024 * 1024,
 	MAX_REDIRECTS = 4,
 	SPACE_FACTOR = 3,
 	CA_FILE = "data/ca-bundle.crt",
-	REQUIRED_FILES = { "_meta.lua", "main.lua", "opds_plus_version.lua" },
+	REQUIRED_FILES = { "_meta.lua", "main.lua", "opds_sync_version.lua" },
 }
 
 OtaUpdater.LATEST_URL = "https://api.github.com/repos/" .. OtaUpdater.REPOSITORY .. "/releases/latest"
@@ -71,7 +71,7 @@ function OtaUpdater.new(deps)
 	return setmetatable({
 		plugin_dir = plugin_dir, staging_dir = plugin_dir .. ".new", backup_dir = plugin_dir .. ".bak",
 		download_path = cache_dir .. "/" .. OtaUpdater.ASSET_NAME,
-		current_version = deps.current_version or require("opds_plus_version").VERSION,
+		current_version = deps.current_version or require("opds_sync_version").VERSION,
 		archiver = deps.archiver, sha256 = deps.sha256 or defaultSha256,
 		json_decode = deps.json_decode or defaultJsonDecode, free_space = deps.free_space or defaultFreeSpace,
 		koreader_supports = deps.koreader_supports or defaultKoreaderSupports,
@@ -83,7 +83,7 @@ end
 -- Deletion is limited to the staging folder, the backup folder and the downloaded zip.
 function OtaUpdater:removeOwned(path)
 	if path ~= self.staging_dir and path ~= self.backup_dir and path ~= self.download_path then
-		error("OPDS+ OTA: refusing to remove a path it does not own: " .. tostring(path))
+		error("OPDS Sync OTA: refusing to remove a path it does not own: " .. tostring(path))
 	end
 	return FileUtils.removeTree(path)
 end
@@ -106,7 +106,7 @@ end
 function OtaUpdater:cleanup()
 	for _, path in ipairs({ self.staging_dir, self.download_path }) do
 		local ok, err = self:removeOwned(path)
-		if not ok then logger.warn("OPDS+ OTA:", "could not remove leftover", path, err) end
+		if not ok then logger.warn("OPDS Sync OTA:", "could not remove leftover", path, err) end
 	end
 end
 
@@ -125,7 +125,7 @@ function OtaUpdater:request(url, extra, options)
 	local request = Tls.options(self.ca_file)
 	request.url = url
 	request.method = "GET"
-	request.headers = { ["User-Agent"] = "OPDSPlus/" .. tostring(self.current_version) }
+	request.headers = { ["User-Agent"] = "OPDSSync/" .. tostring(self.current_version) }
 	for name, value in pairs(extra or {}) do request.headers[name] = value end
 	options = options or {}
 	options.https_only = true
@@ -184,7 +184,7 @@ function OtaUpdater:check(state)
 		max_bytes = OtaUpdater.MAX_API_BYTES, total_timeout = self.total_timeout,
 	})
 	if not code then
-		logger.warn("OPDS+ OTA:", "check failed", response, info)
+		logger.warn("OPDS Sync OTA:", "check failed", response, info)
 		return nil, response, info
 	end
 	if code == 304 then return { status = "not_modified", etag = state.etag } end
@@ -204,7 +204,7 @@ function OtaUpdater:check(state)
 	if state.skipped_version and Semver.compare(release.version, state.skipped_version) == 0 then
 		return { status = "skipped", release = release, etag = etag }
 	end
-	logger.info("OPDS+ OTA:", "update available", release.version)
+	logger.info("OPDS Sync OTA:", "update available", release.version)
 	return { status = "update", release = release, etag = etag }
 end
 
@@ -272,7 +272,7 @@ function OtaUpdater:extract(release)
 	for _, name in ipairs(luaFiles(self.staging_dir, "", {})) do
 		local chunk, err = loadfile(self.staging_dir .. "/" .. name)
 		if not chunk then return nil, E.VALIDATION_FAILED, err end
-		if name == "opds_plus_version.lua" then version_chunk = chunk end
+		if name == "opds_sync_version.lua" then version_chunk = chunk end
 	end
 	setfenv(version_chunk, {})
 	local ok, staged = pcall(version_chunk)
@@ -297,7 +297,7 @@ function OtaUpdater:exchange(aside, incoming, warn_message)
 	if not placed then
 		local restored, restore_err = self.rename(aside, self.plugin_dir)
 		if not restored and warn_message then
-			logger.warn("OPDS+ OTA:", warn_message, aside, "to", self.plugin_dir, restore_err)
+			logger.warn("OPDS Sync OTA:", warn_message, aside, "to", self.plugin_dir, restore_err)
 		end
 		return nil, E.SWAP_FAILED, place_err
 	end
@@ -375,11 +375,11 @@ function OtaUpdater:apply(release, digest, size)
 	local ok, err, detail = staged()
 	self:cleanup()
 	if not ok then
-		logger.warn("OPDS+ OTA:", "install failed", err, detail)
+		logger.warn("OPDS Sync OTA:", "install failed", err, detail)
 		return nil, err, detail
 	end
 	OtaUpdater.restart_pending = true
-	logger.info("OPDS+ OTA:", "installed", release.version)
+	logger.info("OPDS Sync OTA:", "installed", release.version)
 	return true
 end
 
@@ -390,7 +390,7 @@ function OtaUpdater:install(release, options)
 	local digest, size_or_error, fetch_detail = self:fetch(release, options.progress)
 	if digest then return self:apply(release, digest, size_or_error) end
 	self:cleanup()
-	logger.warn("OPDS+ OTA:", "download failed", size_or_error, fetch_detail)
+	logger.warn("OPDS Sync OTA:", "download failed", size_or_error, fetch_detail)
 	return nil, size_or_error, fetch_detail
 end
 
@@ -401,10 +401,10 @@ function OtaUpdater:rollback()
 	if not moved then return nil, move_err, detail end
 	local kept, keep_err = self.rename(self.staging_dir, self.backup_dir)
 	if not kept then
-		logger.warn("OPDS+ OTA:", "rolled back, but could not keep the newer version as the backup", keep_err)
+		logger.warn("OPDS Sync OTA:", "rolled back, but could not keep the newer version as the backup", keep_err)
 	end
 	OtaUpdater.restart_pending = true
-	logger.info("OPDS+ OTA:", "rolled back")
+	logger.info("OPDS Sync OTA:", "rolled back")
 	return true
 end
 

@@ -344,7 +344,7 @@ function OPDSCoverMenu:init()
 	Menu.init(self)
 end
 function OPDSCoverMenu:_debugLog(...)
-	if self.settings and self.settings.debug_mode then require("logger").dbg("OPDS+", "CoverMenu:", ...) end
+	if self.settings and self.settings.debug_mode then require("logger").dbg("OPDS Sync", "CoverMenu:", ...) end
 end
 function OPDSCoverMenu:handleEvent(event)
 	local handler = event.handler

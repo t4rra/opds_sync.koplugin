@@ -103,7 +103,7 @@ function Sync.checkAndStartSync(browser, server_idx)
 	UIManager:close(info)
 	browser.sync = false
 	if not ok then
-		logger.err("OPDS Plus: sync failed:", err)
+		logger.err("OPDS Sync: sync failed:", err)
 		Sync.showSyncSummary(browser, err)
 		return
 	end
@@ -231,7 +231,7 @@ function Sync.downloadPendingSyncs(browser)
 	local skipped_duplicates = {}
 	for _, item in ipairs(browser.sync_report and browser.sync_report.duplicates or {}) do skipped_duplicates[item.file] = true end
 	local ok, err = pcall(Sync.trackMirrorDownloads, browser, dl_list, before, skipped_duplicates)
-	if not ok then logger.err("OPDS Plus: could not update the mirror manifest:", err) end
+	if not ok then logger.err("OPDS Sync: could not update the mirror manifest:", err) end
 	Sync.showSyncSummary(browser)
 end
 
@@ -255,7 +255,7 @@ function Sync.prunePendingSyncs(browser)
 		end
 	end
 	if pruned > 0 then
-		logger.info("OPDS Plus: dropped", pruned, "stale item(s) from the sync queue")
+		logger.info("OPDS Sync: dropped", pruned, "stale item(s) from the sync queue")
 		markDirty(browser)
 	end
 end
@@ -273,7 +273,7 @@ function Sync.pruneMirrorManifests(browser)
 	local pruned = {}
 	for catalog_url in pairs(manifest.catalogs) do if not mirror_catalogs[catalog_url] then pruned[#pruned + 1] = catalog_url end end
 	if #pruned == 0 then return end
-	logger.info("OPDS Plus: forgetting mirror manifest for", table.concat(pruned, ", "))
+	logger.info("OPDS Sync: forgetting mirror manifest for", table.concat(pruned, ", "))
 	for _, catalog_url in ipairs(pruned) do manifest.catalogs[catalog_url] = nil end
 	Mirror.save(sync_dir, manifest)
 end

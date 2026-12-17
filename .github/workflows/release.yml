@@ -27,7 +27,7 @@ jobs:
       - name: Download artifact
         uses: actions/download-artifact@v8
         with:
-          name: opds_plus.koplugin
+          name: opds_sync.koplugin
 
       - name: Check the release notes
         run: test -s RELEASE_NOTES.md
@@ -37,8 +37,8 @@ jobs:
         with:
           body_path: RELEASE_NOTES.md
           files: |
-            opds_plus.koplugin.zip
-            opds_plus.koplugin.zip.sha256
+            opds_sync.koplugin.zip
+            opds_sync.koplugin.zip.sha256
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

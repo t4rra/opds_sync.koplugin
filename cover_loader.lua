@@ -122,7 +122,7 @@ function CoverLoader.loadVisibleCovers(menu)
 	local memory = CoverLoader.getMemory(menu)
 	local render_callback = function(url, content)
 		local items = items_by_url[url]
-		if not items then return logger.warn("OPDS+", "CoverLoader:", "No items for URL:", url) end
+		if not items then return logger.warn("OPDS Sync", "CoverLoader:", "No items for URL:", url) end
 		local index = 0
 		local function render_next()
 			if menu._cover_generation ~= generation then return end
@@ -135,7 +135,7 @@ function CoverLoader.loadVisibleCovers(menu)
 			end
 			local rendered = ok and cover_bb
 			local release = rendered and memory:add(entry, cover_bb)
-			if not rendered then logger.warn("OPDS+", "CoverLoader:", "Failed to render cover:", tostring(cover_bb)) end
+			if not rendered then logger.warn("OPDS Sync", "CoverLoader:", "Failed to render cover:", tostring(cover_bb)) end
 			entry.lazy_load_cover, entry.cover_failed = false, not rendered
 			widget.entry = entry
 			widget:update()

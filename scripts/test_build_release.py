@@ -14,7 +14,7 @@ from build_release import (
 EXPECTED_SHIPPED = (
     "main.lua",
     "_meta.lua",
-    "opds_plus_version.lua",
+    "opds_sync_version.lua",
     "LICENSE",
     "README.md",
     "CHANGELOG.md",

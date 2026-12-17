@@ -172,16 +172,16 @@ function Entry.extractPSEStreamInfo(link, stream_url)
 		local suffix = type(key) == "string" and key:match(":(%a+)$")
 		if suffix == "count" then
 			count = Entry.pageNumber(value)
-			if not count then logger.warn("OPDS+ invalid PSE page count") end
+			if not count then logger.warn("OPDS Sync invalid PSE page count") end
 		elseif suffix == "lastRead" then
 			raw = tonumber(value)
 			last_read = Entry.pageNumber(value)
-			if not last_read and raw ~= 0 then logger.warn("OPDS+ invalid PSE resume position") end
+			if not last_read and raw ~= 0 then logger.warn("OPDS Sync invalid PSE resume position") end
 		end
 	end
 	if not count then return nil end
 	if last_read and last_read > count then
-		logger.warn("OPDS+ PSE resume position exceeds page count")
+		logger.warn("OPDS Sync PSE resume position exceeds page count")
 		last_read = count
 	end
 	if Entry.parseKavitaStream(stream_url or link.href) then

@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: "Release tag to check against opds_plus_version.lua and CHANGELOG.md"
+        description: "Release tag to check against opds_sync_version.lua and CHANGELOG.md"
         type: string
         default: ""
   workflow_dispatch:
@@ -70,7 +70,7 @@ jobs:
 
       - name: Check the checksum
         working-directory: dist
-        run: sha256sum --check opds_plus.koplugin.zip.sha256
+        run: sha256sum --check opds_sync.koplugin.zip.sha256
 
       - name: Build the test toolchain
         run: scripts/setup_test_env.sh
@@ -78,14 +78,14 @@ jobs:
       # The specs load the plugin from PLUGIN_ROOT, so this runs them against what users would install
       - name: Run the specs against the archive
         run: |
-          python3 -m zipfile -e dist/opds_plus.koplugin.zip "$RUNNER_TEMP/package"
-          PLUGIN_ROOT="$RUNNER_TEMP/package/opds_plus.koplugin" scripts/test.sh
+          python3 -m zipfile -e dist/opds_sync.koplugin.zip "$RUNNER_TEMP/package"
+          PLUGIN_ROOT="$RUNNER_TEMP/package/opds_sync.koplugin" scripts/test.sh
 
       - uses: actions/upload-artifact@v7
         with:
-          name: opds_plus.koplugin
+          name: opds_sync.koplugin
           path: |
-            dist/opds_plus.koplugin.zip
-            dist/opds_plus.koplugin.zip.sha256
+            dist/opds_sync.koplugin.zip
+            dist/opds_sync.koplugin.zip.sha256
             dist/RELEASE_NOTES.md
           if-no-files-found: error

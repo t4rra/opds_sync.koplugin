@@ -9,7 +9,7 @@ local UpdateDialog = require("update_ui")
 local UIUtils = require("ui.utils")
 local _ = require("gettext")
 local T = require("ffi/util").template
-local Version = require("opds_plus_version")
+local Version = require("opds_sync_version")
 
 local SettingsMenu = {}
 local function row(text, callback, selected, enabled)
@@ -254,7 +254,7 @@ function SettingsMenu.create(plugin)
 	local function colorItem(value, text, message) return choiceItem(text, function() return plugin:getSetting("info_color") == value end, setAndInfo("info_color", value, message)) end
 	local function toggle(key, text, check, on_text, off_text, timeout, after) return toggleItem(plugin, key, text, check, on_text, off_text, timeout, after) end
 	return {
-		action(_("Browse Catalogs"), function() plugin:onShowOPDSPlusCatalog() end),
+		action(_("Browse Catalogs"), function() plugin:onShowOPDSSyncCatalog() end),
 		action(_("Sync all catalogs"), function() plugin:onStartOPDSSyncAllCatalogs() end),
 		menu(_("Settings"),
 			{ text_func = function()
@@ -319,9 +319,9 @@ function SettingsMenu.create(plugin)
 						plugin:saveSetting("debug_mode", enabled)
 						UIUtils.info(enabled and _("Debug mode enabled.\n\nDetailed logging is now active.") or _("Debug mode disabled.\n\nNormal logging restored."), 2)
 					end }),
-			{ text = T(_("About OPDS Plus v%1"), Version.VERSION),
+			{ text = T(_("About OPDS Sync v%1"), Version.VERSION),
 				callback = function()
-					local about = T(_("OPDS Plus Plugin\nVersion: %1\n\nAn enhanced OPDS catalog browser with cover display support.\n\nFeatures:\n• List and Grid view modes\n• Customizable covers and fonts\n• Grid border options\n\nBased on KOReader's OPDS plugin"), Version.VERSION)
+					local about = T(_("OPDS Sync Plugin\nVersion: %1\n\nAn enhanced OPDS catalog browser with cover display support.\n\nFeatures:\n• List and Grid view modes\n• Customizable covers and fonts\n• Grid border options\n\nBased on KOReader's OPDS plugin"), Version.VERSION)
 					UIUtils.info(about .. "\n\n" .. UpdateDialog.lastCheckedText(plugin), 5)
 				end })
 	}

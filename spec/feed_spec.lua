@@ -195,13 +195,13 @@ describe("feed", function()
 				{ metadata = { title = "Shelf" }, publications = { { metadata = { title = "In Shelf" }, links = { { rel = ACQ, href = "/s.epub", type = "application/epub+zip" } } }, { metadata = { title = "In Shelf 2" } } } },
 				{ metadata = { title = "Broken" }, links = { { href = "" } } }, { metadata = { title = "Templated" }, links = { { href = "/t{?q}", templated = true } } } }, publications = { { metadata = { title = "Main" } } } }
 		local debug = {}; local group_items, group_facets = Mapper.map(grouped, BASE, context(), function(...) debug[#debug + 1] = table.concat({ ... }, " ") end)
-		same({ "Top", "Linked", "NavGroup - First", "Shelf", "Main" }, titles(group_items)); same({ BASE .. "#opdsplus-group=3", "2" }, { group_items[4].url, group_items[4].mandatory })
+		same({ "Top", "Linked", "NavGroup - First", "Shelf", "Main" }, titles(group_items)); same({ BASE .. "#opdssync-group=3", "2" }, { group_items[4].url, group_items[4].mandatory })
 		same({ "https://library.example.org/linked", "https://library.example.org/g/n1", "https://library.example.org/top" }, { group_items[2].url, group_items[3].url, group_items[1].url })
 		local dtext = table.concat(debug, "\n"); match("Skipping OPDS 2.0 group without a link: Broken", dtext); match("Skipping OPDS 2.0 group without a link: Templated", dtext)
 		same({ NavGroup = { { title = "GroupFacet", href = "https://library.example.org/gf" } }, Filters = { { title = "Facet", href = "https://library.example.org/facet" } } }, group_facets)
-		same({ 3, nil, nil }, { Mapper.shelfIndex(BASE .. "#opdsplus-group=3"), Mapper.shelfIndex(BASE .. "#opdsplus-group=x"), Mapper.shelfIndex(nil) })
-		local shelf_items, shelf_facets = Mapper.map(grouped, BASE .. "#opdsplus-group=3", context()); same({ "In Shelf", "In Shelf 2" }, titles(shelf_items)); same({ {}, nil }, { shelf_items.hrefs, shelf_facets })
-		same({ 0, 0 }, { #Mapper.map(grouped, BASE .. "#opdsplus-group=1", context()), #Mapper.map(grouped, BASE .. "#opdsplus-group=9", context()) })
+		same({ 3, nil, nil }, { Mapper.shelfIndex(BASE .. "#opdssync-group=3"), Mapper.shelfIndex(BASE .. "#opdssync-group=x"), Mapper.shelfIndex(nil) })
+		local shelf_items, shelf_facets = Mapper.map(grouped, BASE .. "#opdssync-group=3", context()); same({ "In Shelf", "In Shelf 2" }, titles(shelf_items)); same({ {}, nil }, { shelf_items.hrefs, shelf_facets })
+		same({ 0, 0 }, { #Mapper.map(grouped, BASE .. "#opdssync-group=1", context()), #Mapper.map(grouped, BASE .. "#opdssync-group=9", context()) })
 		local sync_items, sync_facets, sync_search = Mapper.map(grouped, BASE, context({ sync = true }))
 		assert.is_truthy(table.concat(titles(sync_items), "|"):find("In Shelf", 1, true)); is_nil(sync_facets or sync_search)
 		local groups = { { metadata = { title = "A" }, publications = { { metadata = { title = "Book A" } } } }, { metadata = { title = "B" }, publications = { { metadata = { title = "Book B" } } } } }

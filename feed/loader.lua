@@ -26,7 +26,7 @@ function Loader.prepare(url, context)
 			function(catalog, address)
 				local mapper = Parser.isOpds2(catalog) and Opds2Mapper or AtomMapper
 				local mapped, mapped_facets, mapped_search = mapper.map(catalog, address, context, context.debug_callback)
-				local auth = type(catalog) == "table" and catalog._opdsplus_authentication
+				local auth = type(catalog) == "table" and catalog._opdssync_authentication
 				if auth then
 					mapped[#mapped + 1] = {
 						text = _("Authentication information"), url = auth.url, authentication = auth,
@@ -60,7 +60,7 @@ function Loader.start(url, context, callback)
 			if not packet.error then return callback(packet) end
 		end
 		logger.warn(
-			"OPDS+ ERROR:", "CatalogLoader:",
+			"OPDS Sync ERROR:", "CatalogLoader:",
 			type(packet) == "table" and packet.error or "Catalog subprocess returned no result"
 		)
 		UIManager:show(InfoMessage:new { text = _("Catalog loading failed. Please try again.") })
@@ -92,7 +92,7 @@ function Loader.start(url, context, callback)
 		UIManager:close(widget)
 		if job.cancelled then return callback(nil, true) end
 		if completed then return deliver(packet) end
-		logger.warn("OPDS+ ERROR:", "CatalogLoader:", "Could not start catalog subprocess")
+		logger.warn("OPDS Sync ERROR:", "CatalogLoader:", "Could not start catalog subprocess")
 		job.fallback = ConfirmBox:new {
 			text = _("Background catalog loading is unavailable. Load in the foreground instead? Input will pause until loading finishes."),
 			ok_text = _("Load"),

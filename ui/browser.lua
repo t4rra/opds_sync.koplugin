@@ -87,7 +87,7 @@ function OPDSBrowser:init()
 end
 function OPDSBrowser:onBack() return (self.paths and #self.paths > 0) and self:onReturn() or self:onClose() end
 function OPDSBrowser:_debugLog(...)
-	if self.settings and self.settings.debug_mode then require("logger").dbg("OPDS+", "Browser:", ...) end
+	if self.settings and self.settings.debug_mode then require("logger").dbg("OPDS Sync", "Browser:", ...) end
 end
 function OPDSBrowser:markDirty()
 	if self._manager then self._manager.updated = true end

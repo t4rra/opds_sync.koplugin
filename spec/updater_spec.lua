@@ -25,7 +25,7 @@ end)
 
 describe("OTA updater", function()
 	local OtaUpdater, http, archiver, decoded_json, root, plugins, plugin_dir, cache_dir, ca_file
-	local ASSET_URL = "https://github.com/t4rra/opds_plus.koplugin/releases/download/v1.4.0/opds_plus.koplugin.zip"
+	local ASSET_URL = "https://github.com/t4rra/opds_sync.koplugin/releases/download/v1.4.0/opds_sync.koplugin.zip"
 	local H, ZIP = string.rep("a", 64), "fake-zip-bytes"
 	local function header(request, name)
 		for key, value in pairs(type(request) == "table" and request.raw and request.raw.headers or {}) do if key:lower() == name:lower() then return value end end
@@ -49,15 +49,15 @@ describe("OTA updater", function()
 		return archive
 	end
 	local function plugin_entries(version, overrides)
-		local files = { ["opds_plus.koplugin/_meta.lua"] = 'return { name = "opdsplus" }\n', ["opds_plus.koplugin/main.lua"] = "return {}\n",
-			["opds_plus.koplugin/opds_plus_version.lua"] = 'return { VERSION = "' .. version .. '" }\n', ["opds_plus.koplugin/services/new_module.lua"] = "return 1\n" }
+		local files = { ["opds_sync.koplugin/_meta.lua"] = 'return { name = "opdssync" }\n', ["opds_sync.koplugin/main.lua"] = "return {}\n",
+			["opds_sync.koplugin/opds_sync_version.lua"] = 'return { VERSION = "' .. version .. '" }\n', ["opds_sync.koplugin/services/new_module.lua"] = "return 1\n" }
 		for path, content in pairs(overrides or {}) do files[path] = content end
-		local entries, paths = { { path = "opds_plus.koplugin/", mode = "directory" } }, {}
+		local entries, paths = { { path = "opds_sync.koplugin/", mode = "directory" } }, {}
 		for path, content in pairs(files) do if content ~= false then paths[#paths + 1] = path end end; table.sort(paths)
 		for _, path in ipairs(paths) do entries[#entries + 1] = { path = path, content = files[path] } end; return entries
 	end
 	local function install_old_plugin()
-		helper.write(plugin_dir .. "/_meta.lua", 'return { name = "opdsplus" }\n'); helper.write(plugin_dir .. "/main.lua", "return {}\n"); helper.write(plugin_dir .. "/opds_plus_version.lua", 'return { VERSION = "1.3.1" }\n')
+		helper.write(plugin_dir .. "/_meta.lua", 'return { name = "opdssync" }\n'); helper.write(plugin_dir .. "/main.lua", "return {}\n"); helper.write(plugin_dir .. "/opds_sync_version.lua", 'return { VERSION = "1.3.1" }\n')
 	end
 	local function make_updater(overrides)
 		local deps = { plugin_dir = plugin_dir, cache_dir = cache_dir, current_version = "1.3.1", archiver = archiver, sha256 = function() return H end,
@@ -71,11 +71,11 @@ describe("OTA updater", function()
 	end
 	local function raw_release(tag, assets, overrides)
 		local value = { tag_name = tag, name = "1.4.0", body = "notes", html_url = "https://github.com/x/y", draft = false, prerelease = false,
-			assets = assets or { { name = "opds_plus.koplugin.zip", size = 10, digest = "sha256:" .. H, browser_download_url = ASSET_URL } } }
+			assets = assets or { { name = "opds_sync.koplugin.zip", size = 10, digest = "sha256:" .. H, browser_download_url = ASSET_URL } } }
 		for key, item in pairs(overrides or {}) do value[key] = item == false and nil or item end; return value
 	end
 	before_each(function()
-		helper.reset(); root = helper.tmpdir(); plugins = root .. "/plugins"; plugin_dir = plugins .. "/opds_plus.koplugin"; cache_dir = root .. "/cache"; ca_file = root .. "/ca-bundle.crt"
+		helper.reset(); root = helper.tmpdir(); plugins = root .. "/plugins"; plugin_dir = plugins .. "/opds_sync.koplugin"; cache_dir = root .. "/cache"; ca_file = root .. "/ca-bundle.crt"
 		helper.mkdirp(plugins); helper.mkdirp(cache_dir); helper.write(ca_file, "test bundle\n"); install_old_plugin(); http = helper.fake_http(); http:on(ASSET_URL, { code = 200, body = ZIP })
 		decoded_json = raw_release("v1.4.0"); archiver = fake_archiver(plugin_entries("1.4.0")); OtaUpdater = helper.load("updater", { ["net.http"] = http }); OtaUpdater.restart_pending = false
 	end)
@@ -86,14 +86,14 @@ describe("OTA updater", function()
 		for _, host in ipairs({ "evil.com", "github.com.evil.com", "x.githubusercontent.com.evil.com" }) do is_false(OtaUpdater.isAllowedHost(host)) end
 		local E, parsed, err = OtaUpdater.Errors; parsed, err = OtaUpdater.parseRelease(nil); is_nil(parsed); eq(E.BAD_RESPONSE, err)
 		for _, bad in ipairs({ {}, raw_release("nightly"), raw_release("v1.4.0", nil, { draft = true }), raw_release("v1.4.0", nil, { prerelease = true }) }) do parsed, err = OtaUpdater.parseRelease(bad); is_nil(parsed); eq(E.BAD_RESPONSE, err) end
-		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_plus.koplugin.zip", size = 10, digest = "sha256:" .. H:upper(), browser_download_url = ASSET_URL } }))
+		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_sync.koplugin.zip", size = 10, digest = "sha256:" .. H:upper(), browser_download_url = ASSET_URL } }))
 		is_nil(err); same({ version = "1.4.0", tag = "v1.4.0", asset_url = ASSET_URL, asset_size = 10, digest = H }, { version = parsed.version, tag = parsed.tag, asset_url = parsed.asset_url, asset_size = parsed.asset_size, digest = parsed.digest })
 		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "other.zip", browser_download_url = ASSET_URL } }, { html_url = false })); eq(E.NO_ASSET, err); eq("1.4.0", parsed.version); eq(OtaUpdater.RELEASES_URL, parsed.html_url)
-		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_plus.koplugin.zip", size = OtaUpdater.MAX_ASSET_SIZE + 1, browser_download_url = ASSET_URL } })); eq(E.NO_DIGEST, err); assert.is_table(parsed)
-		for _, digest in ipairs({ "sha256:abc", "md5:" .. H }) do local p, e = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_plus.koplugin.zip", size = 10, digest = digest, browser_download_url = ASSET_URL } })); assert.is_table(p); eq(E.NO_DIGEST, e) end
-		local sidecar = ASSET_URL .. ".sha256"; parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_plus.koplugin.zip", size = 10, browser_download_url = ASSET_URL }, { name = "opds_plus.koplugin.zip.sha256", browser_download_url = sidecar } }))
+		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_sync.koplugin.zip", size = OtaUpdater.MAX_ASSET_SIZE + 1, browser_download_url = ASSET_URL } })); eq(E.NO_DIGEST, err); assert.is_table(parsed)
+		for _, digest in ipairs({ "sha256:abc", "md5:" .. H }) do local p, e = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_sync.koplugin.zip", size = 10, digest = digest, browser_download_url = ASSET_URL } })); assert.is_table(p); eq(E.NO_DIGEST, e) end
+		local sidecar = ASSET_URL .. ".sha256"; parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_sync.koplugin.zip", size = 10, browser_download_url = ASSET_URL }, { name = "opds_sync.koplugin.zip.sha256", browser_download_url = sidecar } }))
 		is_nil(err); eq(sidecar, parsed.sidecar_url)
-		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_plus.koplugin.zip", size = OtaUpdater.MAX_ASSET_SIZE + 1, digest = "sha256:" .. H, browser_download_url = ASSET_URL } })); eq(E.TOO_LARGE, err); assert.is_table(parsed)
+		parsed, err = OtaUpdater.parseRelease(raw_release("v1.4.0", { { name = "opds_sync.koplugin.zip", size = OtaUpdater.MAX_ASSET_SIZE + 1, digest = "sha256:" .. H, browser_download_url = ASSET_URL } })); eq(E.TOO_LARGE, err); assert.is_table(parsed)
 	end)
 
 	it("checks GitHub with ETag, status and error handling", function()
@@ -112,7 +112,7 @@ describe("OTA updater", function()
 
 	it("validates install paths and only removes paths it owns", function()
 		local E = OtaUpdater.Errors
-		for _, path in ipairs({ "relative/opds_plus.koplugin", "/", "/plugins", "/a/../opds_plus.koplugin", 42 }) do local ota, err = OtaUpdater.new({ plugin_dir = path, cache_dir = cache_dir }); is_nil(ota); eq(E.BAD_INSTALL_PATH, err) end
+		for _, path in ipairs({ "relative/opds_sync.koplugin", "/", "/plugins", "/a/../opds_sync.koplugin", 42 }) do local ota, err = OtaUpdater.new({ plugin_dir = path, cache_dir = cache_dir }); is_nil(ota); eq(E.BAD_INSTALL_PATH, err) end
 		local ota, err = OtaUpdater.new({ plugin_dir = plugin_dir, cache_dir = "relative/cache" }); is_nil(ota); eq(E.BAD_INSTALL_PATH, err); ota = make_updater(); eq(plugin_dir .. ".new", ota.staging_dir); eq(plugin_dir .. ".bak", ota.backup_dir)
 		for _, path in ipairs({ plugin_dir, plugins, root }) do assert.has_error(function() ota:removeOwned(path) end) end
 		eq("directory", helper.mode(plugin_dir)); helper.write(ota.download_path, "zip"); is_true(ota:removeOwned(ota.download_path)); is_false(helper.exists(ota.download_path))
@@ -132,25 +132,25 @@ describe("OTA updater", function()
 	it("rejects wrong size, digest and archive entries before changing the plugin, then validates staged trees", function()
 		local E = OtaUpdater.Errors
 		local function assert_untouched(ota)
-			match('"1.3.1"', helper.read(plugin_dir .. "/opds_plus_version.lua")); is_nil(helper.mode(ota.staging_dir)); is_nil(helper.mode(plugin_dir .. ".bak")); is_false(helper.exists(ota.download_path)); is_false(OtaUpdater.restart_pending)
+			match('"1.3.1"', helper.read(plugin_dir .. "/opds_sync_version.lua")); is_nil(helper.mode(ota.staging_dir)); is_nil(helper.mode(plugin_dir .. ".bak")); is_false(helper.exists(ota.download_path)); is_false(OtaUpdater.restart_pending)
 		end
 		local ota = make_updater(); local ok, err = ota:install(release({ asset_size = #ZIP + 1 })); is_nil(ok); eq(E.DIGEST_MISMATCH, err); assert_untouched(ota)
 		ota = make_updater({ sha256 = function() return string.rep("b", 64) end }); ok, err = ota:install(release()); is_nil(ok); eq(E.DIGEST_MISMATCH, err); assert_untouched(ota)
-		archiver = fake_archiver(plugin_entries("1.4.0", { ["opds_plus.koplugin/../escaped.lua"] = "x\n" })); ota = make_updater(); ok, err = ota:install(release())
+		archiver = fake_archiver(plugin_entries("1.4.0", { ["opds_sync.koplugin/../escaped.lua"] = "x\n" })); ota = make_updater(); ok, err = ota:install(release())
 		is_nil(ok); eq(E.INVALID_ARCHIVE, err); eq(0, #archiver.extracted); is_false(helper.exists(plugins .. "/escaped.lua")); assert_untouched(ota)
 		for _, case in ipairs({ { entries = plugin_entries("1.3.9"), err = E.VALIDATION_FAILED, detail = "version" },
-			{ entries = plugin_entries("1.4.0", { ["opds_plus.koplugin/main.lua"] = false }), err = E.VALIDATION_FAILED, detail = "main.lua" },
-			{ entries = plugin_entries("1.4.0", { ["opds_plus.koplugin/opds_plus_version.lua"] = 'return { VERSION = "1.4.0", MIN_KOREADER = "v2099.01" }\n' }),
+			{ entries = plugin_entries("1.4.0", { ["opds_sync.koplugin/main.lua"] = false }), err = E.VALIDATION_FAILED, detail = "main.lua" },
+			{ entries = plugin_entries("1.4.0", { ["opds_sync.koplugin/opds_sync_version.lua"] = 'return { VERSION = "1.4.0", MIN_KOREADER = "v2099.01" }\n' }),
 				err = E.KOREADER_TOO_OLD, detail = "v2099.01", deps = { koreader_supports = function() return false end } } }) do
 			archiver = fake_archiver(case.entries); local case_ok, case_err, detail = make_updater(case.deps):install(release()); is_nil(case_ok); eq(case.err, case_err)
-			assert.is_truthy(type(detail) == "string" and detail:find(case.detail, 1, true)); match('"1.3.1"', helper.read(plugin_dir .. "/opds_plus_version.lua")); is_nil(helper.mode(plugin_dir .. ".new")); is_false(helper.exists(cache_dir .. "/opds_plus.koplugin.zip"))
+			assert.is_truthy(type(detail) == "string" and detail:find(case.detail, 1, true)); match('"1.3.1"', helper.read(plugin_dir .. "/opds_sync_version.lua")); is_nil(helper.mode(plugin_dir .. ".new")); is_false(helper.exists(cache_dir .. "/opds_sync.koplugin.zip"))
 		end
 	end)
 
 	it("installs verified archives, cleans staging/zip and keeps old backup", function()
-		local ota = make_updater(); local ok, err = ota:install(release()); is_true(ok); is_nil(err); match('"1.4.0"', helper.read(plugin_dir .. "/opds_plus_version.lua"))
-		eq("return 1\n", helper.read(plugin_dir .. "/services/new_module.lua")); match('"1.3.1"', helper.read(plugin_dir .. ".bak/opds_plus_version.lua"))
-		is_nil(helper.mode(plugin_dir .. ".new")); is_false(helper.exists(cache_dir .. "/opds_plus.koplugin.zip")); is_true(OtaUpdater.restart_pending)
+		local ota = make_updater(); local ok, err = ota:install(release()); is_true(ok); is_nil(err); match('"1.4.0"', helper.read(plugin_dir .. "/opds_sync_version.lua"))
+		eq("return 1\n", helper.read(plugin_dir .. "/services/new_module.lua")); match('"1.3.1"', helper.read(plugin_dir .. ".bak/opds_sync_version.lua"))
+		is_nil(helper.mode(plugin_dir .. ".new")); is_false(helper.exists(cache_dir .. "/opds_sync.koplugin.zip")); is_true(OtaUpdater.restart_pending)
 	end)
 
 	it("puts the plugin back when the staged copy cannot be moved in", function()
@@ -159,12 +159,12 @@ describe("OTA updater", function()
 			renames[#renames + 1] = from .. " -> " .. to; if from == plugin_dir .. ".new" then return nil, "fake rename failure" end; return os.rename(from, to)
 		end })
 		local ok, err = failing:install(release()); is_nil(ok); eq(E.SWAP_FAILED, err); same({ plugin_dir .. " -> " .. plugin_dir .. ".bak", plugin_dir .. ".new -> " .. plugin_dir, plugin_dir .. ".bak -> " .. plugin_dir }, renames)
-		match('"1.3.1"', helper.read(plugin_dir .. "/opds_plus_version.lua")); is_nil(helper.mode(plugin_dir .. ".new")); is_nil(helper.mode(plugin_dir .. ".bak")); is_false(OtaUpdater.restart_pending)
+		match('"1.3.1"', helper.read(plugin_dir .. "/opds_sync_version.lua")); is_nil(helper.mode(plugin_dir .. ".new")); is_nil(helper.mode(plugin_dir .. ".bak")); is_false(OtaUpdater.restart_pending)
 	end)
 
 	it("refuses rollback without backup, rolls back keeping newer backup, cleans up and resolves digests first", function()
 		local E, ota = OtaUpdater.Errors, make_updater(); is_false(ota:hasBackup()); local rb_ok, rb_err = ota:rollback(); is_nil(rb_ok); eq(E.NO_BACKUP, rb_err); eq("directory", helper.mode(plugin_dir))
-		is_true(ota:install(release())); OtaUpdater.restart_pending = false; is_true(ota:hasBackup()); is_true(ota:rollback()); match('"1.3.1"', helper.read(plugin_dir .. "/opds_plus_version.lua")); match('"1.4.0"', helper.read(plugin_dir .. ".bak/opds_plus_version.lua"))
+		is_true(ota:install(release())); OtaUpdater.restart_pending = false; is_true(ota:hasBackup()); is_true(ota:rollback()); match('"1.3.1"', helper.read(plugin_dir .. "/opds_sync_version.lua")); match('"1.4.0"', helper.read(plugin_dir .. ".bak/opds_sync_version.lua"))
 		is_nil(helper.mode(plugin_dir .. ".new")); is_true(OtaUpdater.restart_pending); local clean = make_updater(); helper.write(clean.staging_dir .. "/x.lua", "x"); helper.write(clean.backup_dir .. "/_meta.lua", "return {}")
 		helper.write(clean.download_path, "partial"); clean:cleanup(); is_false(helper.exists(clean.staging_dir)); is_false(helper.exists(clean.download_path)); eq("file", helper.mode(clean.backup_dir .. "/_meta.lua")); eq("directory", helper.mode(plugin_dir))
 		http.requests = {}; local digest, digest_err = make_updater():fetch(release({ digest = false })); is_nil(digest); eq(E.NO_DIGEST, digest_err); eq(0, #http.requests)

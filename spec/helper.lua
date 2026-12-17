@@ -19,7 +19,7 @@ local function removeTree(path)
 end
 function helper.tmpdir()
 	local base = (os.getenv("TMPDIR") or "/tmp"):gsub("/$", ""); tmp_counter = tmp_counter + 1
-	local path = string.format("%s/opds_plus_spec_%d_%d", base, os.time(), tmp_counter)
+	local path = string.format("%s/opds_sync_spec_%d_%d", base, os.time(), tmp_counter)
 	assert(lfs.mkdir(path), "could not create " .. path); tmpdirs[#tmpdirs + 1] = path; return path
 end
 local baseline_names = {}

@@ -3,7 +3,7 @@ local Atom = require("feed.atom")
 local Json = require("lib.json")
 
 local Parser = {
-	FORMAT_KEY = "_opdsplus_format",
+	FORMAT_KEY = "_opdssync_format",
 	ATOM = "atom",
 	OPDS2 = "opds2",
 }

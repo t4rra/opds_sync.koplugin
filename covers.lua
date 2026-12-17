@@ -14,9 +14,9 @@ local DEFAULT_CACHE_MB = 64
 local DEFAULT_TTL_MINUTES = 720
 local DECODED_MAX_BYTES = 8 * 1024 * 1024
 
--- Disk cache: one hashed file per cache key under <data dir>/cache/opds_plus/covers.
+-- Disk cache: one hashed file per cache key under <data dir>/cache/opds_sync/covers.
 local CACHE_DIR = ((DataStorage.getFullDataDir and DataStorage:getFullDataDir()) or DataStorage:getDataDir())
-	.. "/cache/opds_plus/covers"
+	.. "/cache/opds_sync/covers"
 local Cache = {}
 Covers.Cache = Cache
 
@@ -239,9 +239,9 @@ local function startBatch(batch, urls, callback)
 	local max_bytes = (batch.cache_max_mb or DEFAULT_CACHE_MB) * 1024 * 1024
 	local function deliver(url, content, cache_key, stale_content)
 		if content and cache_key and not Cache.put(cache_key, content, max_bytes) then
-			logger.warn("OPDS+", "ImageLoader:", "Failed to cache cover")
+			logger.warn("OPDS Sync", "ImageLoader:", "Failed to cache cover")
 		elseif not content then
-			logger.warn("OPDS+", "ImageLoader:", "Failed to download cover:", url)
+			logger.warn("OPDS Sync", "ImageLoader:", "Failed to download cover:", url)
 			content = stale_content
 		end
 		if stop_loading or not content then return end
@@ -331,7 +331,7 @@ local function startBatch(batch, urls, callback)
 					job.stale_content, job.cache_key = fetch.stale_content, fetch.cache_key
 					jobs[#jobs + 1] = job
 				elseif batch.prefetch then
-					logger.warn("OPDS+", "ImageLoader:", "Skipping cover prefetch: subprocess unavailable")
+					logger.warn("OPDS Sync", "ImageLoader:", "Skipping cover prefetch: subprocess unavailable")
 					next_index = #urls + 1
 				else
 					local success, content = Http.fetch(fetch.url, IMAGE_TIMEOUT, IMAGE_MAX_TIME,

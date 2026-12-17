@@ -29,13 +29,13 @@ local ERROR_TEXT = {
 	[E.BAD_RESPONSE] = _("GitHub's answer could not be read. Try again later."),
 	[E.TOO_LARGE] = _("The update is larger than expected and was not installed."),
 	[E.DIGEST_MISMATCH] = _("The downloaded update did not match its checksum and was deleted. Nothing was changed."),
-	[E.DEV_INSTALL] = _("OPDS Plus is installed from a development checkout (a link, or a folder with .git in it). Update it with git, or allow updating a development install in Settings → Updates."),
+	[E.DEV_INSTALL] = _("OPDS Sync is installed from a development checkout (a link, or a folder with .git in it). Update it with git, or allow updating a development install in Settings → Updates."),
 	[E.READ_ONLY] = _("The plugins folder can't be written to, so the update can't be installed."),
 	[E.LOW_SPACE] = _("There is not enough free space to install the update."),
 	[E.INVALID_ARCHIVE] = INVALID_UPDATE, [E.VALIDATION_FAILED] = INVALID_UPDATE,
 	[E.SWAP_FAILED] = _("The update could not be put in place. The installed version was kept."),
 	[E.NO_BACKUP] = _("There is no previous version to roll back to."),
-	[E.BAD_INSTALL_PATH] = _("OPDS Plus can't tell where it is installed, so it can't update itself."),
+	[E.BAD_INSTALL_PATH] = _("OPDS Sync can't tell where it is installed, so it can't update itself."),
 	[CANCELLED] = _("Update cancelled. Nothing was changed."),
 	[E.RATE_LIMITED] = function(detail)
 		return type(detail) == "number"
@@ -59,7 +59,7 @@ end
 local function showError(err, detail, release) UIManager:show(InfoMessage:new { text = UpdateDialog.errorText(err, detail, release) }) end
 function UpdateDialog.restartGate()
 	if not OtaUpdater.restart_pending then return false end
-	UIManager:askForRestart(_("OPDS Plus was updated. Restart KOReader to finish updating."))
+	UIManager:askForRestart(_("OPDS Sync was updated. Restart KOReader to finish updating."))
 	return true
 end
 local function prepareCheck(updater, state)
@@ -84,7 +84,7 @@ end
 local function startCheck(plugin, automatic, now)
 	local updater, new_err = UpdateDialog.newUpdater(plugin)
 	if not updater then
-		logger.warn("OPDS+ OTA: cannot initialize check", new_err)
+		logger.warn("OPDS Sync OTA: cannot initialize check", new_err)
 		if not automatic then showError(new_err) end
 		return false
 	end
@@ -117,7 +117,7 @@ local function startCheck(plugin, automatic, now)
 		return TrapWidget.onCloseWidget(self)
 	end
 	local function failed(err, detail)
-		logger.warn("OPDS+ OTA: update check failed", err, detail)
+		logger.warn("OPDS Sync OTA: update check failed", err, detail)
 		if not automatic then showError(err, detail, type(detail) == "table" and detail or nil) end
 	end
 	local function deliver(packet)
@@ -150,14 +150,14 @@ local function startCheck(plugin, automatic, now)
 			if result.status == "update" or result.status == "skipped" then
 				UpdateDialog.showRelease(plugin, updater, result.release)
 			else
-				UIManager:show(InfoMessage:new { text = T(_("OPDS Plus %1 is up to date."), updater.current_version), timeout = 3 })
+				UIManager:show(InfoMessage:new { text = T(_("OPDS Sync %1 is up to date."), updater.current_version), timeout = 3 })
 			end
 		elseif result.status == "update"
 			and plugin:getSetting(UpdateDialog.AUTO_CHECK) ~= false
 			and plugin:getSetting(UpdateDialog.SKIPPED) ~= result.release.version
 			and plugin:getSetting(UpdateDialog.NOTIFIED) ~= result.release.version then
 			plugin:saveSetting(UpdateDialog.NOTIFIED, result.release.version)
-			UIManager:show(Notification:new { text = T(_("OPDS Plus %1 is available. Install it from Settings → Updates."), result.release.version) })
+			UIManager:show(Notification:new { text = T(_("OPDS Sync %1 is available. Install it from Settings → Updates."), result.release.version) })
 		end
 	end
 	job.timeout = function()
@@ -181,7 +181,7 @@ local function startCheck(plugin, automatic, now)
 			UpdateDialog._check_job = nil
 			failed(E.NETWORK, "Could not start update worker")
 		else
-			logger.warn("OPDS+ OTA: could not start update worker")
+			logger.warn("OPDS Sync OTA: could not start update worker")
 			job.fallback = ConfirmBox:new {
 				text = _("Background update checking is unavailable. Check in the foreground instead? Input will pause until checking finishes."),
 				ok_text = _("Check"),
@@ -214,13 +214,13 @@ function UpdateDialog.install(plugin, updater, release)
 		local installed, apply_err, apply_detail = updater:apply(release, digest, size)
 		if not installed then return showError(apply_err, apply_detail, release) end
 		plugin:saveSetting(UpdateDialog.SKIPPED, nil)
-		UIManager:askForRestart(T(_("OPDS Plus %1 is installed. Restart KOReader to finish updating."), release.version))
+		UIManager:askForRestart(T(_("OPDS Sync %1 is installed. Restart KOReader to finish updating."), release.version))
 	end)
 end
 function UpdateDialog.showRelease(plugin, updater, release)
 	local viewer
 	local options = {
-		title = T(_("OPDS Plus %1 is available"), release.version),
+		title = T(_("OPDS Sync %1 is available"), release.version),
 		text = release.notes ~= "" and release.notes or _("No release notes."),
 		buttons_table = { {
 			{ text = _("Later"), callback = function() UIManager:close(viewer) end },
@@ -239,7 +239,7 @@ function UpdateDialog.showRelease(plugin, updater, release)
 		viewer = rendered
 		UIManager:show(viewer)
 	else
-		logger.warn("OPDS+ OTA: release notes rendering failed", rendered)
+		logger.warn("OPDS Sync OTA: release notes rendering failed", rendered)
 		UIManager:show(ConfirmBox:new {
 			text = _("The release notes could not be formatted. View the original notes as plain text?"),
 			ok_text = _("View as plain text"),
@@ -269,7 +269,7 @@ function UpdateDialog.scheduleAutoCheck(plugin)
 		if UpdateDialog._scheduled_check ~= scheduled then return end
 		UpdateDialog._scheduled_check = nil
 		local ok, err = pcall(UpdateDialog.autoCheck, plugin)
-		if not ok then logger.warn("OPDS+ OTA: automatic check raised", err) end
+		if not ok then logger.warn("OPDS Sync OTA: automatic check raised", err) end
 	end
 	UpdateDialog._scheduled_check = scheduled
 	UIManager:scheduleIn(AUTO_CHECK_DELAY_SECONDS, scheduled)
@@ -280,12 +280,12 @@ function UpdateDialog.rollback(plugin)
 	local updater, new_err = UpdateDialog.newUpdater(plugin)
 	if not updater then return showError(new_err) end
 	UIManager:show(ConfirmBox:new {
-		text = _("Roll back to the previous version of OPDS Plus?\n\nThe current version is kept as the backup, so you can switch back."),
+		text = _("Roll back to the previous version of OPDS Sync?\n\nThe current version is kept as the backup, so you can switch back."),
 		ok_text = _("Roll back"),
 		ok_callback = function()
 			local ok, err, detail = updater:rollback()
 			if not ok then return showError(err, detail) end
-			UIManager:askForRestart(_("The previous version of OPDS Plus is back. Restart KOReader to finish."))
+			UIManager:askForRestart(_("The previous version of OPDS Sync is back. Restart KOReader to finish."))
 		end,
 	})
 end

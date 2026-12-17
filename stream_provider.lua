@@ -11,7 +11,7 @@ local Provider = {}
 Provider.__index = Provider
 
 local function fail(message, code)
-	logger.warn("OPDS+ stream progress:", message, code)
+	logger.warn("OPDS Sync stream progress:", message, code)
 	return nil, message
 end
 

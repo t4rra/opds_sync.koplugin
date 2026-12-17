@@ -17,8 +17,8 @@ local SettingsMenu = require("ui.settings_menu")
 local UpdateDialog = require("update_ui")
 
 local OPDS = WidgetContainer:extend {
-	name = "opdsplus",
-	opds_settings_file = DataStorage:getSettingsDir() .. "/opdsplus.lua",
+	name = "opdssync",
+	opds_settings_file = DataStorage:getSettingsDir() .. "/opdssync.lua",
 }
 
 local function copyTable(value)
@@ -46,7 +46,7 @@ function OPDS:init()
 	self:onDispatcherRegisterActions()
 	self.ui.menu:registerToMainMenu(self)
 	local ok, err = pcall(UpdateDialog.cleanupLeftovers, self)
-	if not ok then logger.warn("OPDS+ OTA: cleanup raised", err) end
+	if not ok then logger.warn("OPDS Sync OTA: cleanup raised", err) end
 end
 
 function OPDS:getCoverHeightRatio()
@@ -105,9 +105,9 @@ end
 
 function OPDS:onDispatcherRegisterActions()
 	local actions = {
-		opdsplus_show_catalog = { event = "ShowOPDSPlusCatalog", title = _("OPDS Plus Catalog") },
-		opdsplus_sync_all = { event = "StartOPDSSyncAllCatalogs", title = _("OPDS Plus: Sync all catalogs") },
-		opdsplus_force_sync_all = { event = "StartOPDSForceSyncAllCatalogs", title = _("OPDS Plus: Force sync all catalogs") },
+		opdssync_show_catalog = { event = "ShowOPDSSyncCatalog", title = _("OPDS Sync Catalog") },
+		opdssync_sync_all = { event = "StartOPDSSyncAllCatalogs", title = _("OPDS Sync: Sync all catalogs") },
+		opdssync_force_sync_all = { event = "StartOPDSForceSyncAllCatalogs", title = _("OPDS Sync: Force sync all catalogs") },
 	}
 	for id, action in pairs(actions) do
 		action.category = "none"
@@ -122,7 +122,7 @@ function OPDS:_createBrowserInstance()
 		downloads = self.downloads,
 		settings = self.settings,
 		pending_syncs = self.pending_syncs,
-		title = _("OPDS Plus Catalog"),
+		title = _("OPDS Sync Catalog"),
 		is_popout = false,
 		is_borderless = true,
 		title_bar_fm_style = true,
@@ -169,8 +169,8 @@ end
 
 function OPDS:addToMainMenu(menu_items)
 	if self.ui.document then return end
-	menu_items.opdsplus = {
-		text = _("OPDS Plus Catalog"),
+	menu_items.opdssync = {
+		text = _("OPDS Sync Catalog"),
 		sorting_hint = "search",
 		sub_item_table = SettingsMenu.create(self),
 	}
@@ -184,7 +184,7 @@ for name, handler in pairs(SettingsMenu) do
 	end
 end
 
-function OPDS:onShowOPDSPlusCatalog()
+function OPDS:onShowOPDSSyncCatalog()
 	if UpdateDialog.restartGate() then return end
 	self.opds_browser = self:_createBrowserInstance()
 	UIManager:show(self.opds_browser)

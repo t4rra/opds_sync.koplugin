@@ -1,4 +1,4 @@
--- File downloads, download queue and sync batches for OPDS Plus.
+-- File downloads, download queue and sync batches for OPDS Sync.
 local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
@@ -43,7 +43,7 @@ local function newTempPath(prefix)
 	local ok, DataStorage = pcall(require, "datastorage")
 	local base = ok and DataStorage and ((DataStorage.getFullDataDir and DataStorage:getFullDataDir()) or DataStorage:getDataDir())
 	if type(base) ~= "string" or base == "" then return nil end
-	local dir = base .. "/cache/opds_plus"
+	local dir = base .. "/cache/opds_sync"
 	if not util.makePath(dir) then return nil end
 	run_counter = run_counter + 1
 	local path = string.format("%s/%s_%d_%d.tmp", dir, prefix, os.time(), run_counter)

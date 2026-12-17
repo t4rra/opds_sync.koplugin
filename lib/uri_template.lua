@@ -94,7 +94,7 @@ function UriTemplate.isTemplated(href)
 end
 
 local SEARCH_VARIABLES = { "query", "searchTerms", "q", "term", "search", "title" }
-local SENTINEL = "OPDSPLUSSEARCHTERMS"
+local SENTINEL = "OPDSSYNCSEARCHTERMS"
 
 function UriTemplate.toSearchUrl(template)
 	if type(template) ~= "string" then return nil end

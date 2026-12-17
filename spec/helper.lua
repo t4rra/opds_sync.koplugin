@@ -149,6 +149,10 @@ baseline("libs/libkoreader-lfs", function()
 	return lfs
 end)
 
+baseline("datastorage", function()
+	return require("support.datastorage").new(helper.tmpdir())
+end)
+
 local overridden = {}
 local saved_globals = {}
 

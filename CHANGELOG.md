@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Changed
+
+- **Readable Download Progress**: Batch downloads now show a single summary line such as `9 of 24 done · 612 MB downloaded · 4.2 MB/s` with the current book underneath, instead of per-book MB and index text.
+- **Parallel Sync and Queue Downloads**: Sync batches and the download queue now fetch up to three books at once in background workers, with live aggregate progress in the download dialog. Workers pull from a live queue, so as soon as one book finishes that slot starts the next unstarted book instead of waiting for a fixed round-robin share. Tap to cancel stops all workers. Each file downloads to a `.part` staging name and is renamed into place only when complete, so a cancelled or failed download leaves no partial book behind.
+
+### Fixed
+
+- **Android Live Download Progress**: Live progress and current-book updates during sync and queue downloads no longer depend on `os.tmpname()` (unavailable where `/tmp` does not exist, such as Android). Progress data now lives under KOReader's writable data directory and is cleaned up afterwards.
+
 ## [1.7.0-t4rra.1] - 2026-11-14
 
 **This is the first release of the t4rra fork** of [greywolf1499/opds_plus.koplugin](https://github.com/greywolf1499/opds_plus.koplugin). 

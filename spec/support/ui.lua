@@ -77,6 +77,14 @@ function M.new()
 	ui.UIManager = UIManager
 	ui.InfoMessage = widget_class("InfoMessage")
 	ui.DownloadProgressDialog = widget_class("DownloadProgressDialog", {
+		reportProgress = function(self, info)
+			info = info or {}
+			if info.book ~= nil then self.book = info.book end
+			if info.index ~= nil then self.index = info.index end
+			if info.total ~= nil then self.total = info.total end
+			if info.done ~= nil then self.done = info.done end
+			if info.bytes ~= nil then self.bytes = info.bytes end
+		end,
 		setBook = function(self, title, index, total)
 			self.book = title
 			self.index = index

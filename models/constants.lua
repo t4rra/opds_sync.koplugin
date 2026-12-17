@@ -108,6 +108,15 @@ local Constants = {
 		INPUT_QUIET_TIME = 0.25,
 	},
 
+	-- Book downloads (sync batches and the download queue) run in this many subprocesses at once.
+	-- Kept small for e-reader memory and to stay polite to small OPDS servers.
+	DOWNLOAD = {
+		MAX_PARALLEL = 3,
+		-- Poll often so a finished worker frees its slot for the next book promptly. The progress
+		-- dialog still repaints at most once per second.
+		POLL_INTERVAL = 0.05,
+	},
+
 	-- Cache Configuration
 	CACHE_SLOTS = 20,
 

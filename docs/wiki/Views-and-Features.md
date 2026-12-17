@@ -111,6 +111,12 @@ one `Name: value` per line.
 Sync downloads new books from the catalogs that have **Sync catalog** ticked in their **Edit** dialog (or
 **Mirror Sync**, see below).
 
+Sync batches and the download queue fetch up to three books at once in background workers, so a slow server
+or many small books finish faster. Each worker immediately takes the next unstarted book when it finishes,
+rather than waiting on a fixed share. The progress dialog shows live combined progress and current book; tap
+it to cancel all workers. Each book downloads to a `.part` staging file and is only renamed into place when
+complete.
+
 1. In the menu at the top left of the list of catalogs, tap **Set sync folder** (sync needs one), and optionally
    **Set max number of files to sync** and **Set file types to sync**.
 2. Tap **Sync all catalogs**. It stops at the last book synced before; **Force sync all catalogs** goes through

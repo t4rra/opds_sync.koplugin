@@ -118,7 +118,17 @@ function M.new()
 		local sink = not string_form and reqt.sink or nil
 		if sink and has_body(code, request.method) then
 			-- A sink that refuses a chunk (for example on a timeout) aborts the request, as in LuaSocket
-			if payload ~= "" then
+			if type(response.chunks) == "table" then
+				for index, chunk in ipairs(response.chunks) do
+					local ok, err = sink(chunk)
+					if not ok then
+						return nil, err
+					end
+					if type(response.on_chunk) == "function" then
+						response.on_chunk(index, chunk, request)
+					end
+				end
+			elseif payload ~= "" then
 				local ok, err = sink(payload)
 				if not ok then
 					return nil, err

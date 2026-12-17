@@ -8,7 +8,7 @@ local docsettings_stub = require("support.docsettings")
 
 describe("DownloadManager", function()
 	local DownloadManager, Constants, HttpClient
-	local http, socketutil, ui, registry, doc_settings, state, device, reader_settings, dir
+	local http, socketutil, ui, registry, doc_settings, state, device, reader_settings, dir, ffi_util
 	local fs = helper.fs
 
 	local HOST = "https://library.example.org"
@@ -23,6 +23,7 @@ describe("DownloadManager", function()
 			["document/documentregistry"] = registry,
 			docsettings = doc_settings,
 			device = device,
+			["ffi/util"] = ffi_util,
 			["core.state_manager"] = {
 				getInstance = function()
 					return state
@@ -112,6 +113,7 @@ describe("DownloadManager", function()
 		device = {}
 		reader_settings = {}
 		dir = helper.tmpdir()
+		ffi_util = require("ffi/util")
 		helper.global("G_reader_settings", {
 			readSetting = function(_, key)
 				return reader_settings[key]
@@ -771,6 +773,33 @@ describe("DownloadManager", function()
 		end)
 	end)
 
+	describe("staged downloads", function()
+		it("writes to the staging path and moves it into place only on success", function()
+			local target = dir .. "/Dune.epub"
+			local stage = target .. ".part"
+			http:on(URL, { code = 200, body = BODY })
+
+			local ok = DownloadManager.downloadFile(new_browser(), target, URL, nil, nil, nil, { stage_path = stage })
+
+			assert.is_true(ok)
+			assert.equals(BODY, fs.read(target))
+			assert.is_false(fs.exists(stage))
+		end)
+
+		it("keeps an existing file untouched and removes the staging file on failure", function()
+			local target = dir .. "/Dune.epub"
+			local stage = target .. ".part"
+			fs.write(target, "old copy")
+			http:on(URL, { code = 404, body = "gone" })
+
+			local ok = DownloadManager.downloadFile(new_browser(), target, URL, nil, nil, nil, { stage_path = stage })
+
+			assert.is_false(ok)
+			assert.equals("old copy", fs.read(target))
+			assert.is_false(fs.exists(stage))
+		end)
+	end)
+
 	describe("checkDownloadFile", function()
 		local browser, target
 
@@ -1150,6 +1179,267 @@ describe("DownloadManager", function()
 				assert.same({ partial }, list)
 				assert.is_false(fs.exists(partial.file))
 			end)
+		end)
+	end)
+
+	describe("live progress without /tmp (Android)", function()
+		local function queued(name)
+			return { file = dir .. "/" .. name, url = HOST .. "/download/" .. name, catalog = CATALOG }
+		end
+
+		local function assert_live_progress(run_download)
+			helper.global("os", setmetatable({
+				tmpname = function()
+					error("unable to generate a unique filename")
+				end,
+			}, { __index = os }))
+			local chunk = string.rep("x", 300 * 1024)
+			local observed = {}
+			local function route()
+				return {
+					code = 200,
+					chunks = { chunk, chunk },
+					on_chunk = function()
+						local task = table.remove(ui.scheduled, 1)
+						assert(task, "progress poll was not scheduled")
+						task.callback()
+						local dialog = ui.shown[1]
+						observed[#observed + 1] = {
+							book = dialog.book, bytes = dialog.bytes, done = dialog.done, total = dialog.total,
+						}
+					end,
+				}
+			end
+			http:on(HOST .. "/download/a.epub", route)
+			http:on(HOST .. "/download/b.epub", route)
+
+			run_download()
+
+			assert.equals(4, #observed)
+			assert.equals("a.epub", observed[1].book)
+			assert.equals(300 * 1024, observed[1].bytes)
+			assert.equals(0, observed[1].done)
+			assert.equals(2, observed[1].total)
+			assert.equals(600 * 1024, observed[2].bytes)
+			assert.equals("b.epub", observed[3].book)
+			assert.equals(1, observed[3].done)
+			assert.equals(900 * 1024, observed[3].bytes)
+			assert.equals(1200 * 1024, observed[4].bytes)
+			assert.same({}, ui.scheduled)
+			local data_dir = require("datastorage"):getDataDir()
+			assert.same({}, fs.list(data_dir .. "/cache/opds_plus"))
+		end
+
+		it("updates the dialog for sync downloads when os.tmpname raises", function()
+			local browser = new_browser({ sync = true })
+			browser.sync_server_list = { [CATALOG] = true }
+			local list = { queued("a.epub"), queued("b.epub") }
+
+			assert_live_progress(function()
+				DownloadManager.downloadPendingSyncs(browser, list)
+			end)
+		end)
+
+		it("updates the dialog for queued downloads when os.tmpname raises", function()
+			local browser = new_browser()
+			browser.downloads = { queued("a.epub"), queued("b.epub") }
+
+			assert_live_progress(function()
+				DownloadManager.downloadDownloadList(browser)
+			end)
+		end)
+	end)
+
+	describe("parallel batch downloads", function()
+		local children, next_pid, killed
+
+		local function install_fake_forks()
+			children, next_pid, killed = {}, 0, {}
+			ffi_util.runInSubProcess = function(work)
+				next_pid = next_pid + 1
+				children[next_pid] = { work = work, done = false }
+				return next_pid
+			end
+			ffi_util.isSubProcessDone = function(pid)
+				local child = assert(children[pid], "unknown pid " .. tostring(pid))
+				assert.is_nil(child.reaped, "must not reap an already reaped pid")
+				if child.done then
+					child.reaped = true
+					return true
+				end
+				return false
+			end
+			ffi_util.terminateSubProcess = function(pid)
+				local child = assert(children[pid], "unknown pid " .. tostring(pid))
+				assert.is_nil(child.reaped, "must not kill an already reaped pid")
+				killed[#killed + 1] = pid
+				child.done = true
+			end
+		end
+
+		local function complete(pid)
+			children[pid].work()
+			children[pid].done = true
+		end
+
+		local function start(fn)
+			local co = coroutine.create(fn)
+			assert(coroutine.resume(co))
+			assert.equals("suspended", coroutine.status(co))
+			return co
+		end
+
+		local function step(co)
+			local task = assert(table.remove(ui.scheduled, 1), "wait loop scheduled nothing")
+			assert(coroutine.resume(co))
+		end
+
+		local function queued(name)
+			local item = { file = dir .. "/" .. name, url = HOST .. "/download/" .. name, catalog = CATALOG }
+			http:on(item.url, { code = 200, body = string.rep("x", 300 * 1024) })
+			return item
+		end
+
+		before_each(function()
+			install_fake_forks()
+		end)
+
+		it("starts up to MAX_PARALLEL workers, refills a finished slot, aggregates progress and downloads everything", function()
+			local browser = new_browser({ sync = true })
+			browser.sync_server_list = { [CATALOG] = true }
+			local list = {
+				queued("a.epub"), queued("b.epub"), queued("c.epub"),
+				queued("d.epub"), queued("e.epub"),
+			}
+			local data_dir = require("datastorage"):getDataDir()
+
+			local co = start(function()
+				return DownloadManager.downloadPendingSyncs(browser, list)
+			end)
+			assert.equals(Constants.DOWNLOAD.MAX_PARALLEL, next_pid)
+			local dialog = ui.shown[1]
+			assert.equals("DownloadProgressDialog", dialog.kind)
+
+			-- Worker 1 finishes book 1; its slot immediately starts book 4 while workers 2 and 3
+			-- are still busy with books 2 and 3 (no waiting for the other workers).
+			complete(1)
+			step(co)
+			assert.equals("suspended", coroutine.status(co))
+			assert.equals(4, next_pid)
+			-- Let the throttled dialog update observe progress.
+			for _ = 1, 4 do step(co) end
+			assert.equals("suspended", coroutine.status(co))
+			assert.equals(1, dialog.done)
+			assert.equals(5, dialog.total)
+			assert.is_true(dialog.bytes > 0)
+			assert.equals(4, next_pid)
+
+			complete(2)
+			complete(3)
+			complete(4)
+			step(co)
+			assert.equals("suspended", coroutine.status(co))
+			assert.equals(5, next_pid)
+			complete(5)
+			step(co)
+			assert.equals("dead", coroutine.status(co))
+
+			assert.same({}, list)
+			assert.equals(5, browser.sync_report.count)
+			assert.is_false(browser.sync_report.interrupted)
+			for _, name in ipairs({ "a.epub", "b.epub", "c.epub", "d.epub", "e.epub" }) do
+				assert.equals(string.rep("x", 300 * 1024), fs.read(dir .. "/" .. name))
+				assert.is_false(fs.exists(dir .. "/" .. name .. ".part"))
+			end
+			assert.same({}, fs.list(data_dir .. "/cache/opds_plus"))
+			assert.is_true(dialog == ui.closed[1])
+			assert.same({}, ui.scheduled)
+			assert.same({}, killed)
+		end)
+
+		it("cancels running workers, removes staged files and keeps pending books", function()
+			local browser = new_browser({ sync = true })
+			browser.sync_server_list = { [CATALOG] = true }
+			local list = { queued("a.epub"), queued("b.epub"), queued("c.epub"), queued("d.epub") }
+			local data_dir = require("datastorage"):getDataDir()
+
+			local co = start(function()
+				return DownloadManager.downloadPendingSyncs(browser, list)
+			end)
+			assert.equals(3, next_pid)
+			complete(2)
+			-- Simulate workers 1 and 3 having written partial staged files.
+			fs.write(dir .. "/a.epub.part", "partial")
+			fs.write(dir .. "/c.epub.part", "partial")
+			local dialog = ui.shown[1]
+			dialog.dismiss_callback()
+			assert.same({ 1, 3 }, killed)
+
+			step(co)
+			assert.equals("dead", coroutine.status(co))
+
+			assert.equals(1, browser.sync_report.count)
+			assert.is_true(browser.sync_report.interrupted)
+			assert.equals(3, #list)
+			assert.is_false(fs.exists(dir .. "/a.epub.part"))
+			assert.is_false(fs.exists(dir .. "/c.epub.part"))
+			assert.is_false(fs.exists(dir .. "/a.epub"))
+			assert.is_false(fs.exists(dir .. "/c.epub"))
+			local remaining = {}
+			for _, item in ipairs(list) do remaining[#remaining + 1] = item.file:match("[^/]+$") end
+			table.sort(remaining)
+			assert.same({ "a.epub", "c.epub", "d.epub" }, remaining)
+			assert.same({}, fs.list(data_dir .. "/cache/opds_plus"))
+			assert.same({}, ui.scheduled)
+		end)
+
+		it("downloads a queue batch in parallel and updates the queue state", function()
+			local browser = new_browser()
+			browser.downloads = { queued("a.epub"), queued("b.epub"), queued("c.epub"), queued("d.epub") }
+
+			local co = start(function()
+				return DownloadManager.downloadDownloadList(browser)
+			end)
+			assert.equals(Constants.DOWNLOAD.MAX_PARALLEL, next_pid)
+			complete(1)
+			complete(2)
+			complete(3)
+			step(co)
+			assert.equals("suspended", coroutine.status(co))
+			-- Book 4 starts as soon as one of the first three slots is free.
+			assert.equals(4, next_pid)
+			complete(4)
+			step(co)
+			assert.equals("dead", coroutine.status(co))
+
+			assert.same({}, browser.downloads)
+			for _, name in ipairs({ "a.epub", "b.epub", "c.epub", "d.epub" }) do
+				assert.equals(string.rep("x", 300 * 1024), fs.read(dir .. "/" .. name))
+				assert.is_false(fs.exists(dir .. "/" .. name .. ".part"))
+			end
+			assert.is_true(browser.download_list_updated)
+			assert.equals(1, browser.updates)
+			assert.equals(1, state.dirty)
+			assert.same({ "4 books downloaded" }, ui:texts())
+		end)
+
+		it("falls back to the sequential path when workers cannot be forked", function()
+			ffi_util.runInSubProcess = function()
+				return nil
+			end
+			local browser = new_browser({ sync = true })
+			browser.sync_server_list = { [CATALOG] = true }
+			local list = { queued("a.epub"), queued("b.epub") }
+
+			local co = coroutine.create(function()
+				return DownloadManager.downloadPendingSyncs(browser, list)
+			end)
+			assert(coroutine.resume(co))
+			assert.equals("dead", coroutine.status(co))
+			assert.same({}, list)
+			assert.equals(2, browser.sync_report.count)
+			assert.equals(string.rep("x", 300 * 1024), fs.read(dir .. "/a.epub"))
+			assert.equals(string.rep("x", 300 * 1024), fs.read(dir .. "/b.epub"))
 		end)
 	end)
 

@@ -11,9 +11,13 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local Screen = Device.screen
+local socket = require("socket")
 local UIUtils = require("ui.utils")
 local _ = require("gettext")
 local T = require("ffi/util").template
+
+local UI_UPDATE_INTERVAL = 0.25
+local MIN_SPEED_SAMPLE = 0.1
 
 local DownloadProgressDialog = InputContainer:extend{
 	modal = true,
@@ -23,13 +27,15 @@ local DownloadProgressDialog = InputContainer:extend{
 	vertical_align = "center",
 }
 
-local function statusText(bytes, index, total)
-	local mb = string.format("%.1f", math.max(bytes or 0, 0) / 1048576)
-	local size = T(_("%1 MB"), mb)
-	if index and total and total > 1 then
-		return T(_("%1 · book %2 of %3"), size, index, total)
+-- Summary line, e.g. "9 of 24 done · 612 MB downloaded · 4.2 MB/s".
+-- A single download (no total) omits the count.
+local function progressText(done, total, bytes, speed_bps)
+	local mb = string.format("%.0f", math.max(bytes or 0, 0) / 1048576)
+	local speed = string.format("%.1f", math.max(speed_bps or 0, 0) / 1048576)
+	if total and total > 0 then
+		return T(_("%1 of %2 done · %3 MB downloaded · %4 MB/s"), done or 0, total, mb, speed)
 	end
-	return size
+	return T(_("%1 MB downloaded · %2 MB/s"), mb, speed)
 end
 
 local function titleText(title)
@@ -53,6 +59,11 @@ function DownloadProgressDialog:init()
 		end
 	end
 
+	self.done = self.done or 0
+	self.bytes = self.bytes or 0
+	self.speed = self.speed or 0
+	self.started_at = self.started_at or self:now()
+
 	local width = Screen:getWidth() - Screen:scaleBySize(80)
 	self.text_max_width = width
 	local big_face = Font:getFace("ffont")
@@ -62,14 +73,14 @@ function DownloadProgressDialog:init()
 	-- Fixed-width lines
 	-- TextBoxWidget does not clip, so truncate by hand
 	self.stats_widget = TextBoxWidget:new {
-		text = statusText(0, nil, nil),
+		text = progressText(self.done, self.total, self.bytes, self.speed),
 		face = big_face,
 		bold = true,
 		width = width,
 		alignment = "center",
 	}
 	self.title_widget = TextBoxWidget:new {
-		text = UIUtils.truncateText(titleText(self.title), small_face, width),
+		text = UIUtils.truncateText(titleText(self.book or self.title), small_face, width),
 		face = small_face,
 		alignment = "center",
 		width = width,
@@ -88,6 +99,14 @@ function DownloadProgressDialog:init()
 	}
 end
 
+function DownloadProgressDialog:now()
+	local clock = self.clock or socket.gettime
+	if clock then
+		return clock()
+	end
+	return os.time()
+end
+
 -- redraw at most once per second, only the window itself
 function DownloadProgressDialog:repaint()
 	local now = os.time()
@@ -102,17 +121,61 @@ function DownloadProgressDialog:onCloseWidget()
 	UIManager:setDirty(nil, "ui")
 end
 
--- show a different book; the byte counter restarts from zero
+--- Update the dialog with cumulative batch progress.
+-- @param info table|nil { done, total, bytes, book, index }; omitted fields keep their current value
+function DownloadProgressDialog:reportProgress(info)
+	info = info or {}
+	if info.total ~= nil then
+		self.total = info.total
+	end
+	if info.index ~= nil then
+		self.index = info.index
+	end
+	if info.done ~= nil then
+		self.done = info.done
+	end
+	if info.bytes ~= nil then
+		self.bytes = math.max(info.bytes, 0)
+	end
+
+	local now = self:now()
+	if self.started_at == nil then
+		self.started_at = now
+	end
+	local elapsed = now - self.started_at
+	if elapsed >= MIN_SPEED_SAMPLE then
+		self.speed = self.bytes / elapsed
+	end
+
+	if info.book ~= nil and info.book ~= self.book then
+		self.book = info.book
+		if self.title_widget then
+			self.title_widget:setText(
+				UIUtils.truncateText(titleText(self.book), self.small_face, self.text_max_width))
+		end
+	end
+
+	if self.last_draw_at == nil or now - self.last_draw_at >= UI_UPDATE_INTERVAL then
+		self.last_draw_at = now
+		local text = UIUtils.truncateText(
+			progressText(self.done, self.total, self.bytes, self.speed), self.big_face, self.text_max_width)
+		if text ~= self.last_progress_text then
+			self.last_progress_text = text
+			if self.stats_widget then
+				self.stats_widget:setText(text)
+			end
+			self:repaint()
+		end
+	end
+end
+
+--- Compatibility wrappers for callers of the older progress API.
 function DownloadProgressDialog:setBook(title, index, total)
-	if self.book == title and self.index == index and self.total == total then return end
-	self.book, self.index, self.total = title, index, total
-	self.title_widget:setText(UIUtils.truncateText(titleText(title), self.small_face, self.text_max_width))
-	self:reportBytes(0)
+	return self:reportProgress({ book = title, index = index, total = total })
 end
 
 function DownloadProgressDialog:reportBytes(bytes)
-	self.stats_widget:setText(UIUtils.truncateText(statusText(bytes, self.index, self.total), self.big_face, self.text_max_width))
-	self:repaint()
+	return self:reportProgress({ bytes = bytes })
 end
 
 -- without a dismiss_callback (plain display) there is nothing to cancel; swallow the tap

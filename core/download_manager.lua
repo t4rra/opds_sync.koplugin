@@ -15,9 +15,10 @@ local socket = require("socket")
 local socketutil = require("socketutil")
 local url = require("socket.url")
 local util = require("util")
+local FFIUtil = require("ffi/util")
 local _ = require("gettext")
 local N_ = _.ngettext
-local T = require("ffi/util").template
+local T = FFIUtil.template
 
 local DownloadProgressDialog = require("ui.dialogs.download_progress_dialog")
 
@@ -29,13 +30,14 @@ local StateManager = require("core.state_manager")
 
 local DownloadManager = {}
 local PROGRESS_REPORT_STEP = 256 * 1024
+local run_counter = 0
 
--- one progress line the UI polls: index<TAB>total<TAB>bytes<TAB>name
-local function writeProgressFile(path, index, total, bytes, name)
+-- one progress line the UI polls: index<TAB>total<TAB>bytes<TAB>done<TAB>name
+local function writeProgressFile(path, index, total, bytes, name, done)
 	if not path then return end
 	local handle = io.open(path, "w")
 	if handle then
-		handle:write(string.format("%d\t%d\t%d\t%s\n", index or 0, total or 0, bytes or 0, name or ""))
+		handle:write(string.format("%d\t%d\t%d\t%d\t%s\n", index or 0, total or 0, bytes or 0, done or 0, name or ""))
 		handle:close()
 	end
 end
@@ -44,9 +46,21 @@ local function readProgressFile(path)
 	local handle = path and io.open(path)
 	local line = handle and handle:read("*l")
 	if handle then handle:close() end
-	local parts = line and { line:match("^(%d+)\t(%d+)\t(%d+)\t(.*)$") }
-	if not parts then return nil end
-	return { index = tonumber(parts[1]), total = tonumber(parts[2]), bytes = tonumber(parts[3]), name = parts[4] }
+	if not line then return nil end
+	local index, total, bytes, done, name = line:match("^(%d+)\t(%d+)\t(%d+)\t(%d+)\t(.*)$")
+	if index then
+		return {
+			index = tonumber(index), total = tonumber(total), bytes = tonumber(bytes),
+			done = tonumber(done), name = name,
+		}
+	end
+	-- Older sequence fallback line without the done count (kept for compatibility).
+	local old_index, old_total, old_bytes, old_name = line:match("^(%d+)\t(%d+)\t(%d+)\t(.*)$")
+	if not old_index then return nil end
+	return {
+		index = tonumber(old_index), total = tonumber(old_total), bytes = tonumber(old_bytes),
+		done = 0, name = old_name,
+	}
 end
 
 local function basename(file)
@@ -54,29 +68,99 @@ local function basename(file)
 	return name
 end
 
+-- Create directories along a path; lfs.mkdir only makes one level.
+local function ensureDirectory(path)
+	if lfs.attributes(path, "mode") == "directory" then
+		return true
+	end
+	local current = path:sub(1, 1) == "/" and "" or nil
+	for part in path:gmatch("[^/]+") do
+		current = current and (current .. "/" .. part) or part
+		if lfs.attributes(current, "mode") ~= "directory" then
+			if not lfs.mkdir(current) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- Progress/results live in KOReader's writable data directory, not /tmp: Android has no /tmp
+-- and os.tmpname() raises there. The plugin cache directory also keeps them out of the sync folder.
+local function tempDirectory()
+	local ok, DataStorage = pcall(require, "datastorage")
+	if not ok or type(DataStorage) ~= "table" then
+		return nil
+	end
+	local ok_base, base = pcall(function()
+		return (DataStorage.getFullDataDir and DataStorage:getFullDataDir()) or DataStorage:getDataDir()
+	end)
+	if not ok_base or type(base) ~= "string" or base == "" then
+		return nil
+	end
+	local dir = base .. "/cache/opds_plus"
+	if ensureDirectory(dir) then
+		return dir
+	end
+	return nil
+end
+
+-- A unique scratch file under the plugin cache directory, created empty. Returns nil when the
+-- data directory is unavailable (downloads still work, just without progress/parallel results).
+local function newTempPath(prefix)
+	local dir = tempDirectory()
+	if not dir then
+		return nil
+	end
+	run_counter = run_counter + 1
+	local pointer = tostring({}):match("0x%x+") or "0"
+	local path = string.format("%s/%s_%d_%d_%s.tmp", dir, prefix, os.time(), run_counter, pointer)
+	local handle = io.open(path, "w")
+	if not handle then
+		return nil
+	end
+	handle:close()
+	return path
+end
+
 -- Build the progress callback for one item: announce the book, then throttle byte writes.
 -- The byte count resets to zero when a redirect re-opens the file; a smaller reading restarts the throttle.
+-- `base_bytes` is progress already transferred by this worker on earlier items, so totals stay monotonic.
 -- Returns nil without a progress file.
-local function progressReporter(progress_path, index, total, name)
+local function progressReporter(progress_path, index, total, name, base_bytes, done_count)
 	if not progress_path then return nil end
-	writeProgressFile(progress_path, index, total, 0, name)
+	local base = base_bytes or 0
+	local done = done_count or 0
+	writeProgressFile(progress_path, index, total, base, name, done)
 	local last_report = 0
 	return function(bytes)
 		if bytes < last_report then last_report = 0 end
 		if bytes - last_report >= PROGRESS_REPORT_STEP then
 			last_report = bytes
-			writeProgressFile(progress_path, index, total, bytes, name)
+			writeProgressFile(progress_path, index, total, base + bytes, name, done)
 		end
 	end
 end
 
+local function finishProgressWatch(state)
+	state.active = false
+	if state.poll then
+		UIManager:unschedule(state.poll)
+	end
+	UIManager:close(state.dialog)
+	local paths = state.paths or (state.path and { state.path } or {})
+	for _, path in ipairs(paths) do
+		pcall(os.remove, path)
+	end
+end
+
 -- Show the progress dialog for a batch and poll the temp file the subprocess reports through
-local function startProgressWatch(label, progress_path)
-	local dialog = DownloadProgressDialog:new { title = label, dismissable = true }
+local function startProgressWatch(label, progress_path, total)
+	local dialog = DownloadProgressDialog:new { title = label, dismissable = true, total = total }
 	UIManager:show(dialog)
 	UIManager:forceRePaint()
 
-	local state = { active = true, dialog = dialog, path = progress_path }
+	local state = { active = true, dialog = dialog, path = progress_path, paths = progress_path and { progress_path } or {} }
 	if not progress_path then
 		return state
 	end
@@ -86,26 +170,19 @@ local function startProgressWatch(label, progress_path)
 		if not state.active then return end
 		local data = readProgressFile(progress_path)
 		if data then
-			dialog:setBook(data.name, data.index, data.total)
-			dialog:reportBytes(data.bytes)
+			dialog:reportProgress({
+				book = data.name,
+				index = data.index,
+				done = data.done,
+				total = data.total or total,
+				bytes = data.bytes,
+			})
 		end
 		UIManager:scheduleIn(Constants.UI_TIMING.PROGRESS_POLL_INTERVAL, poll)
 	end
 	UIManager:scheduleIn(Constants.UI_TIMING.PROGRESS_POLL_INTERVAL, poll)
 	state.poll = poll
 	return state
-end
-
--- Close the notice, stop polling and remove the progress file
-local function finishProgressWatch(state)
-	state.active = false
-	if state.poll then
-		UIManager:unschedule(state.poll)
-	end
-	UIManager:close(state.dialog)
-	if state.path then
-		pcall(os.remove, state.path)
-	end
 end
 
 -- Extract filetype from an acquisition link
@@ -261,7 +338,8 @@ end
 -- @param caller_callback function|nil Callback function on success
 -- @param options table|nil Optional extras: metadata (plain-text table from the catalog entry — title, authors, series,
 -- series_index, language, description — saved with the book), description (plain text from the catalog entry, kept for
--- queue entries written by an older release), progress (function(bytes) called as the file grows)
+-- queue entries written by an older release), progress (function(bytes) called as the file grows), stage_path (write
+-- here first and rename to local_path only on success)
 -- @return boolean True if download succeeded
 function DownloadManager.downloadFile(browser, local_path, remote_url, username, password, caller_callback, options)
 	logger.dbg("Downloading file", local_path, "from", remote_url)
@@ -275,11 +353,14 @@ function DownloadManager.downloadFile(browser, local_path, remote_url, username,
 		return false
 	end
 
+	local work_path = type(options) == "table" and options.stage_path or local_path
 	if parsed.scheme == "http" or parsed.scheme == "https" then
+		-- Batch downloads write here first and rename to local_path on success. A cancelled or
+		-- failed download then leaves no partial file that could be mistaken for a finished book.
 		-- Create the file first so an unwritable path fails before the request is made
-		local file, open_error = io.open(local_path, "w")
+		local file, open_error = io.open(work_path, "w")
 		if not file then
-			logger.warn("DownloadManager:downloadFile: could not open", local_path, open_error)
+			logger.warn("DownloadManager:downloadFile: could not open", work_path, open_error)
 			UIManager:show(InfoMessage:new {
 				text = T(_("Could not save file to:\n%1\n%2"),
 					BD.filepath(local_path),
@@ -304,7 +385,7 @@ function DownloadManager.downloadFile(browser, local_path, remote_url, username,
 				local handle = file
 				if not first_request then
 					local reopen_error
-					handle, reopen_error = io.open(local_path, "w")
+					handle, reopen_error = io.open(work_path, "w")
 					if not handle then
 						return nil, reopen_error
 					end
@@ -325,6 +406,18 @@ function DownloadManager.downloadFile(browser, local_path, remote_url, username,
 			end,
 		}))
 		socketutil:reset_timeout()
+		if code == 200 and work_path ~= local_path then
+			local renamed, rename_error = os.rename(work_path, local_path)
+			if not renamed then
+				util.removeFile(work_path)
+				logger.warn("DownloadManager:downloadFile: could not move download into place:", rename_error)
+				UIManager:show(InfoMessage:new {
+					text = T(_("Could not save file to:\n%1\n%2"),
+						BD.filepath(local_path), rename_error or "rename failed"),
+				})
+				return false
+			end
+		end
 	else
 		UIManager:show(InfoMessage:new {
 			text = T(_("Invalid protocol:\n%1"), parsed.scheme),
@@ -351,14 +444,14 @@ function DownloadManager.downloadFile(browser, local_path, remote_url, username,
 		return true
 	elseif code == Constants.HTTP_STATUS.FOUND and info.url:match("^https")
 		and headers and headers.location and headers.location:match("^http[^s]") then
-		util.removeFile(local_path)
+		util.removeFile(work_path)
 		UIManager:show(InfoMessage:new {
 			text = T(_("Insecure HTTPS → HTTP downgrade attempted by redirect from:\n\n'%1'\n\nto\n\n'%2'.\n\nPlease inform the server administrator that many clients disallow this because it could be a downgrade attack."),
 				BD.url(info.url), BD.url(headers.location)),
 			icon = "notice-warning",
 		})
 	else
-		util.removeFile(local_path)
+		util.removeFile(work_path)
 		logger.dbg("DownloadManager:downloadFile: Request failed:", status or code)
 		logger.dbg("DownloadManager:downloadFile: Response headers:", headers)
 		UIManager:show(InfoMessage:new {
@@ -389,11 +482,11 @@ function DownloadManager.checkDownloadFile(browser, local_path, remote_url, user
 		UIManager:scheduleIn(Constants.UI_TIMING.DOWNLOAD_SCHEDULE_DELAY, function()
 			local name = basename(local_path)
 			local dialog = DownloadProgressDialog:new { title = name, dismissable = false }
-			dialog:setBook(name)
+			dialog:reportProgress({ book = name, bytes = 0 })
 			UIManager:show(dialog)
 			UIManager:forceRePaint()
 			download_options.progress = function(bytes)
-				dialog:reportBytes(bytes)
+				dialog:reportProgress({ bytes = bytes })
 			end
 			local ok = DownloadManager.downloadFile(browser, local_path, remote_url, username, password, caller_callback, download_options)
 			if ok then
@@ -416,42 +509,295 @@ function DownloadManager.checkDownloadFile(browser, local_path, remote_url, user
 	end
 end
 
--- Download all items in the download queue
--- @param browser table OPDSBrowser instance
--- @return number Count of successfully downloaded files
-function DownloadManager.downloadDownloadList(browser)
-	for __, item in ipairs(browser.downloads) do
-		if not item.basic_auth_origin and (item.username or item.password) then
-			UIManager:show(InfoMessage:new {
-				text = _("Some queued downloads have no saved catalog origin. Their username and password will not be sent. If authentication is required, remove these entries and add them again from their catalog."),
-			})
-			break
-		end
-	end
-	local ok_path, progress_path = pcall(os.tmpname)
-	if not ok_path then progress_path = nil end
-	local total = #browser.downloads
-	local watch = startProgressWatch(_("Downloading… (tap to cancel)"), progress_path)
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi then ffi = nil end
 
-	local _, downloaded = Trapper:dismissableRunInSubprocess(function()
-		local dl = {}
-		for index, item in ipairs(browser.downloads) do
-			local name = basename(item.file)
-			local progress = progressReporter(progress_path, index, total, name)
-			if DownloadManager.downloadFile(browser, item.file, item.url, item.username, item.password, nil,
-				{
-					metadata = item.metadata or (item.info and { description = item.info }),
-					basic_auth_origin = item.basic_auth_origin or false,
-					progress = progress,
-				}) then
-				dl[item.file] = true
+-- Batches can run side-by-side in forked workers only when the caller is in a coroutine (as
+-- Trapper:wrap makes it) so the UI keeps running while the parent polls the workers.
+local function canRunParallel()
+	return coroutine.running() ~= nil
+		and type(FFIUtil.runInSubProcess) == "function"
+		and type(FFIUtil.isSubProcessDone) == "function"
+		and type(FFIUtil.terminateSubProcess) == "function"
+end
+
+-- Linux: kill the worker if the UI process dies. Harmless no-op elsewhere.
+local function armParentDeathSignal(parent_pid)
+	if not parent_pid then return true end
+	local ok, alive = pcall(function()
+		if type(ffi) ~= "table" or ffi.os ~= "Linux" then
+			return true
+		end
+		require("ffi/posix_h")
+		pcall(ffi.cdef, "int prctl(int, ...);")
+		local word = ffi.typeof("unsigned long")
+		if ffi.C.prctl(1, word(9), word(0), word(0), word(0)) ~= 0 then
+			return true
+		end
+		return ffi.C.getppid() == parent_pid
+	end)
+	if not ok then return true end
+	return alive ~= false
+end
+
+local function downloadOptionsFor(item, basic_auth_origin)
+	return {
+		metadata = item.metadata or (item.info and { description = item.info }),
+		basic_auth_origin = basic_auth_origin,
+	}
+end
+
+local function clearFile(path)
+	if not path then return end
+	local handle = io.open(path, "w")
+	if handle then
+		handle:close()
+	end
+end
+
+-- Download tasks in up to Constants.DOWNLOAD.MAX_PARALLEL workers, showing live aggregate progress.
+-- Workers pull from a shared queue rather than a fixed round-robin split: whenever a slot finishes,
+-- the parent starts the next unstarted task in that slot. Each task has index, item, stage_path and
+-- options (metadata/basic_auth_origin). Results are written by workers as success-marker lines, and a
+-- killed worker therefore never leaves a half-written result.
+-- @param browser table OPDSBrowser instance
+-- @param tasks table Download tasks
+-- @param total number Total number of downloadable items in the batch (for "N of M done")
+-- @param label string Dialog title
+-- @return boolean|nil completed, table|nil downloaded; completed is nil when parallel startup is unavailable
+local function runParallelDownloadBatch(browser, tasks, total, label)
+	if not canRunParallel() or #tasks == 0 then
+		return nil
+	end
+	local max_parallel = math.min(Constants.DOWNLOAD.MAX_PARALLEL or 1, #tasks)
+	local progress_paths, result_paths, temp_paths = {}, {}, {}
+	for slot = 1, max_parallel do
+		progress_paths[slot] = newTempPath("download_progress")
+		result_paths[slot] = newTempPath("download_result")
+		if not progress_paths[slot] or not result_paths[slot] then
+			for _, path in ipairs(temp_paths) do pcall(os.remove, path) end
+			if progress_paths[slot] then pcall(os.remove, progress_paths[slot]) end
+			if result_paths[slot] then pcall(os.remove, result_paths[slot]) end
+			return nil
+		end
+		temp_paths[#temp_paths + 1] = progress_paths[slot]
+		temp_paths[#temp_paths + 1] = result_paths[slot]
+	end
+
+	local parent_pid
+	if ffi then
+		pcall(function()
+			require("ffi/posix_h")
+			parent_pid = ffi.C.getpid()
+		end)
+	end
+
+	local active = {}
+	local success = {}
+	local done_count = 0
+	local completed_bytes = 0
+	local seen = {}
+	local next_task = 1
+
+	local function collect(worker)
+		local data = readProgressFile(progress_paths[worker.slot])
+		if data and data.bytes then
+			completed_bytes = completed_bytes + data.bytes
+		end
+		local handle = io.open(result_paths[worker.slot], "r")
+		if handle then
+			local line = handle:read("*l")
+			handle:close()
+			local index = line and tonumber(line:match("^%s*(%d+)%s*$"))
+			if index and not success[index] then
+				success[index] = true
+				done_count = done_count + 1
 			end
 		end
-		return dl
-	end, watch.dialog)
+		seen[worker.slot] = nil
+	end
 
-	finishProgressWatch(watch)
+	local function spawn(slot, task)
+		clearFile(progress_paths[slot])
+		clearFile(result_paths[slot])
+		seen[slot] = nil
+		local progress_path = progress_paths[slot]
+		local result_path = result_paths[slot]
+		local ok_pid, pid = pcall(FFIUtil.runInSubProcess, function()
+			if parent_pid and not armParentDeathSignal(parent_pid) then
+				return
+			end
+			local item = task.item
+			local name = basename(item.file)
+			local raw_progress = progressReporter(progress_path, task.index, total, name, 0, 0)
+			local reported = 0
+			local progress_cb
+			if raw_progress then
+				progress_cb = function(bytes)
+					if bytes < reported then reported = 0 end
+					reported = bytes
+					raw_progress(bytes)
+				end
+			end
+			local options = {
+				metadata = task.options.metadata,
+				basic_auth_origin = task.options.basic_auth_origin,
+				progress = progress_cb,
+				stage_path = task.stage_path,
+			}
+			local ok_item, ok = pcall(function()
+				return DownloadManager.downloadFile(browser, item.file, item.url, item.username, item.password, nil, options)
+			end)
+			if not ok_item then
+				logger.warn("DownloadManager: parallel download failed:", item.file, ok)
+				ok = false
+			end
+			if not ok and task.stage_path then
+				pcall(os.remove, task.stage_path)
+			end
+			if raw_progress then
+				writeProgressFile(progress_path, task.index, total, reported, name, 0)
+			end
+			if ok then
+				local handle = io.open(result_path, "w")
+				if handle then
+					handle:write(tostring(task.index), "\n")
+					handle:close()
+				end
+			end
+		end)
+		if ok_pid and pid then
+			return { pid = pid, slot = slot, task = task, done = false }
+		end
+		return nil
+	end
 
+	-- Start the next queued task in the first free slot. Returns the worker, false when forking
+	-- failed, or nil when the queue is empty.
+	local function spawn_next()
+		if next_task > #tasks then
+			return nil
+		end
+		for slot = 1, max_parallel do
+			local busy = false
+			for _, worker in ipairs(active) do
+				if worker.slot == slot then
+					busy = true
+					break
+				end
+			end
+			if not busy then
+				local worker = spawn(slot, tasks[next_task])
+				if worker then
+					next_task = next_task + 1
+					active[#active + 1] = worker
+					return worker
+				end
+				return false
+			end
+		end
+		return nil
+	end
+
+	while #active < max_parallel and next_task <= #tasks do
+		if not spawn_next() then break end
+	end
+	if #active == 0 then
+		for _, path in ipairs(temp_paths) do pcall(os.remove, path) end
+		return nil
+	end
+
+	local dialog = DownloadProgressDialog:new { title = label, dismissable = true, total = total }
+	UIManager:show(dialog)
+	UIManager:forceRePaint()
+	local cancelled = false
+	dialog.dismiss_callback = function()
+		if cancelled then return end
+		cancelled = true
+		for _, worker in ipairs(active) do
+			if not worker.done then
+				if FFIUtil.isSubProcessDone(worker.pid) then
+					worker.done = true
+				else
+					FFIUtil.terminateSubProcess(worker.pid)
+				end
+			end
+		end
+	end
+
+	local function updateProgress()
+		local total_bytes = completed_bytes
+		local latest
+		for _, worker in ipairs(active) do
+			local data = readProgressFile(progress_paths[worker.slot])
+			if data then
+				total_bytes = total_bytes + (data.bytes or 0)
+				local stamp = string.format("%d\t%d\t%d\t%s",
+					data.index or 0, data.total or 0, data.bytes or 0, data.name or "")
+				if seen[worker.slot] ~= stamp then
+					seen[worker.slot] = stamp
+					latest = data
+				end
+			end
+		end
+		dialog:reportProgress({
+			book = latest and latest.name or nil,
+			index = latest and latest.index or nil,
+			done = done_count,
+			total = total,
+			bytes = total_bytes,
+		})
+	end
+
+	local co = coroutine.running()
+	local function resume() coroutine.resume(co) end
+	local poll_interval = Constants.DOWNLOAD.POLL_INTERVAL or Constants.UI_TIMING.PROGRESS_POLL_INTERVAL
+	local update_every = math.max(1, math.floor(
+		Constants.UI_TIMING.PROGRESS_POLL_INTERVAL / poll_interval + 0.5))
+	local ticks = 0
+	while true do
+		for i = #active, 1, -1 do
+			local worker = active[i]
+			if not worker.done then
+				local done = FFIUtil.isSubProcessDone(worker.pid)
+				if done then
+					worker.done = true
+				end
+			end
+			if worker.done then
+				table.remove(active, i)
+				collect(worker)
+			end
+		end
+		if not cancelled then
+			while #active < max_parallel and next_task <= #tasks do
+				if not spawn_next() then break end
+			end
+		end
+		ticks = ticks + 1
+		if ticks >= update_every then
+			updateProgress()
+			ticks = 0
+		end
+		if #active == 0 then break end
+		UIManager:scheduleIn(poll_interval, resume)
+		coroutine.yield()
+	end
+	updateProgress()
+
+	finishProgressWatch({ dialog = dialog, paths = temp_paths })
+	for _, task in ipairs(tasks) do
+		if task.stage_path then pcall(os.remove, task.stage_path) end
+	end
+
+	local downloaded = {}
+	for _, task in ipairs(tasks) do
+		if success[task.index] then downloaded[task.item.file] = true end
+	end
+	return not cancelled, downloaded
+end
+
+local function finishDownloadList(browser, downloaded)
 	for file in pairs(downloaded or {}) do
 		invalidateBookInfoCache(file)
 	end
@@ -486,101 +832,198 @@ function DownloadManager.downloadDownloadList(browser)
 	return dl_count
 end
 
+-- Download all items in the download queue
+-- @param browser table OPDSBrowser instance
+-- @return number Count of successfully downloaded files
+function DownloadManager.downloadDownloadList(browser)
+	for __, item in ipairs(browser.downloads) do
+		if not item.basic_auth_origin and (item.username or item.password) then
+			UIManager:show(InfoMessage:new {
+				text = _("Some queued downloads have no saved catalog origin. Their username and password will not be sent. If authentication is required, remove these entries and add them again from their catalog."),
+			})
+			break
+		end
+	end
+	local total = #browser.downloads
+	local tasks = {}
+	for index, item in ipairs(browser.downloads) do
+		tasks[index] = {
+			index = index,
+			item = item,
+			file = item.file,
+			stage_path = item.file .. ".part",
+			options = downloadOptionsFor(item, item.basic_auth_origin or false),
+		}
+	end
+	local completed, downloaded = runParallelDownloadBatch(browser, tasks, total, _("Downloading… (tap to cancel)"))
+	if completed ~= nil then
+		return finishDownloadList(browser, downloaded)
+	end
+
+	local progress_path = newTempPath("download_progress")
+	local watch = startProgressWatch(_("Downloading… (tap to cancel)"), progress_path, total)
+
+	local _, downloaded_seq = Trapper:dismissableRunInSubprocess(function()
+		local dl = {}
+		local done_count, base_bytes = 0, 0
+		for index, item in ipairs(browser.downloads) do
+			local name = basename(item.file)
+			local raw_progress = progressReporter(progress_path, index, total, name, base_bytes, done_count)
+			local reported, progress = 0, nil
+			if raw_progress then
+				progress = function(bytes)
+					if bytes < reported then reported = 0 end
+					reported = bytes
+					raw_progress(bytes)
+				end
+			end
+			if DownloadManager.downloadFile(browser, item.file, item.url, item.username, item.password, nil,
+				{
+					metadata = item.metadata or (item.info and { description = item.info }),
+					basic_auth_origin = item.basic_auth_origin or false,
+					progress = progress,
+				}) then
+				dl[item.file] = true
+				done_count = done_count + 1
+			end
+			base_bytes = base_bytes + reported
+		end
+		return dl
+	end, watch.dialog)
+
+	finishProgressWatch(watch)
+	return finishDownloadList(browser, downloaded_seq)
+end
+
+local function finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list)
+	for file in pairs(downloaded or {}) do
+		invalidateBookInfoCache(file)
+	end
+
+	-- A book that was already on the device is not one this run downloaded, however recent its file is
+	local is_duplicate = {}
+	for _, item in ipairs(duplicate_list or {}) do
+		is_duplicate[item.file] = true
+	end
+
+	local dl_count = 0
+	local dl_size = #dl_list
+	local downloaded_items = {}
+	for i = dl_size, 1, -1 do
+		local item = dl_list[i]
+		if downloaded and downloaded[item.file] then
+			dl_count = dl_count + 1
+			table.insert(downloaded_items, item)
+			table.remove(dl_list, i)
+		else -- if subprocess has been interrupted, check for the downloaded file
+			local attr = lfs.attributes(item.file)
+			if attr then
+				if attr.size > 0 then
+					table.remove(dl_list, i)
+					-- Only count files touched within the freshness window
+					if not is_duplicate[item.file]
+						and attr.modification > os.time() - Constants.SYNC.DOWNLOAD_FRESHNESS_SECONDS then
+						dl_count = dl_count + 1
+						table.insert(downloaded_items, item)
+					end
+				else -- incomplete download
+					os.remove(item.file)
+				end
+			end
+		end
+	end
+
+	-- Whatever is left in dl_list is what failed, was cancelled or belonged to another catalog
+	local failed = {}
+	for _, item in ipairs(dl_list) do
+		table.insert(failed, item)
+	end
+
+	local report = {
+		count = dl_count,
+		downloaded = downloaded_items,
+		failed = failed,
+		interrupted = not completed,
+		duplicates = duplicate_list,
+	}
+	browser.sync_report = report
+
+	StateManager.getInstance():markDirty()
+	return duplicate_list
+end
+
 -- Download pending sync items
 -- @param browser table OPDSBrowser instance
 -- @param dl_list table List of items to download
 -- @return table|nil List of duplicate files or nil; the outcome is stashed on browser.sync_report
 -- ({ count, downloaded, failed, interrupted, duplicates }) for the summary dialog to read
 function DownloadManager.downloadPendingSyncs(browser, dl_list)
-	local function dismissable_download()
-		local ok_path, progress_path = pcall(os.tmpname)
-		if not ok_path then progress_path = nil end
-		local total = #dl_list
-		browser.sync_report = nil
-		local watch = startProgressWatch(_("Downloading… (tap to cancel)"), progress_path)
+	local progress_total = 0
+	browser.sync_report = nil
 
-		local completed, downloaded, duplicate_list = Trapper:dismissableRunInSubprocess(function()
-			local dl = {}
-			local dupe_list = {}
-			for index, item in ipairs(dl_list) do
-				if browser.sync_server_list[item.catalog] then
-					if lfs.attributes(item.file) and not browser.sync_force then
-						table.insert(dupe_list, item)
-					else
-						local name = basename(item.file)
-						local progress = progressReporter(progress_path, index, total, name)
-						if DownloadManager.downloadFile(browser, item.file, item.url, item.username, item.password, nil,
-							{
-								metadata = item.metadata or (item.info and { description = item.info }),
-								basic_auth_origin = item.catalog or false,
-								progress = progress,
-							}) then
-							dl[item.file] = true
-						end
-					end
-				end
-			end
-			return dl, dupe_list
-		end, watch.dialog)
-
-		finishProgressWatch(watch)
-
-		for file in pairs(downloaded or {}) do
-			invalidateBookInfoCache(file)
-		end
-
-		-- A book that was already on the device is not one this run downloaded, however recent its file is
-		local is_duplicate = {}
-		for _, item in ipairs(duplicate_list or {}) do
-			is_duplicate[item.file] = true
-		end
-
-		local dl_count = 0
-		local dl_size = #dl_list
-		local downloaded_items = {}
-		for i = dl_size, 1, -1 do
-			local item = dl_list[i]
-			if downloaded and downloaded[item.file] then
-				dl_count = dl_count + 1
-				table.insert(downloaded_items, item)
-				table.remove(dl_list, i)
-			else -- if subprocess has been interrupted, check for the downloaded file
-				local attr = lfs.attributes(item.file)
-				if attr then
-					if attr.size > 0 then
-						table.remove(dl_list, i)
-						-- Only count files touched within the freshness window
-						if not is_duplicate[item.file]
-							and attr.modification > os.time() - Constants.SYNC.DOWNLOAD_FRESHNESS_SECONDS then
-							dl_count = dl_count + 1
-							table.insert(downloaded_items, item)
-						end
-					else -- incomplete download
-						os.remove(item.file)
-					end
-				end
+	local duplicate_list = {}
+	local tasks = {}
+	for index, item in ipairs(dl_list) do
+		if browser.sync_server_list[item.catalog] then
+			if lfs.attributes(item.file) and not browser.sync_force then
+				table.insert(duplicate_list, item)
+			else
+				progress_total = progress_total + 1
+				tasks[#tasks + 1] = {
+					index = index,
+					item = item,
+					file = item.file,
+					stage_path = item.file .. ".part",
+					options = downloadOptionsFor(item, item.catalog or false),
+				}
 			end
 		end
-
-		-- Whatever is left in dl_list is what failed, was cancelled or belonged to another catalog
-		local failed = {}
-		for _, item in ipairs(dl_list) do
-			table.insert(failed, item)
-		end
-
-		local report = {
-			count = dl_count,
-			downloaded = downloaded_items,
-			failed = failed,
-			interrupted = not completed,
-			duplicates = duplicate_list,
-		}
-		browser.sync_report = report
-
-		StateManager.getInstance():markDirty()
-		return duplicate_list
 	end
-	return dismissable_download()
+	local completed_parallel, downloaded_parallel = runParallelDownloadBatch(browser, tasks, progress_total, _("Downloading… (tap to cancel)"))
+	if completed_parallel ~= nil then
+		return finishPendingSyncs(browser, dl_list, completed_parallel, downloaded_parallel, duplicate_list)
+	end
+
+	local progress_path = newTempPath("download_progress")
+	local watch = startProgressWatch(_("Downloading… (tap to cancel)"), progress_path, progress_total)
+
+	local completed, downloaded, duplicate_list_seq = Trapper:dismissableRunInSubprocess(function()
+		local dl = {}
+		local dupe_list = {}
+		local done_count, base_bytes = 0, 0
+		for index, item in ipairs(dl_list) do
+			if browser.sync_server_list[item.catalog] then
+				if lfs.attributes(item.file) and not browser.sync_force then
+					table.insert(dupe_list, item)
+				else
+					local name = basename(item.file)
+					local raw_progress = progressReporter(progress_path, index, progress_total, name, base_bytes, done_count)
+					local reported, progress = 0, nil
+					if raw_progress then
+						progress = function(bytes)
+							if bytes < reported then reported = 0 end
+							reported = bytes
+							raw_progress(bytes)
+						end
+					end
+					if DownloadManager.downloadFile(browser, item.file, item.url, item.username, item.password, nil,
+						{
+							metadata = item.metadata or (item.info and { description = item.info }),
+							basic_auth_origin = item.catalog or false,
+							progress = progress,
+						}) then
+						dl[item.file] = true
+						done_count = done_count + 1
+					end
+					base_bytes = base_bytes + reported
+				end
+			end
+		end
+		return dl, dupe_list
+	end, watch.dialog)
+
+	finishProgressWatch(watch)
+	return finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list_seq)
 end
 
 -- Add item to download queue

@@ -2,7 +2,6 @@ local BD = require("ui/bidi")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
-local ImageLoader = require("services.image_loader")
 local NetworkMgr = require("ui/network/manager")
 local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
@@ -12,352 +11,225 @@ local logger = require("logger")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
-
--- Import constants
-local Constants = require("models.constants")
-
--- Import settings manager
-local Settings = require("config.settings")
-local SettingsMenu = require("config.settings_menu")
-
--- Import settings dialogs
-local SettingsDialogs = require("ui.dialogs.settings_dialogs")
-
--- Import state manager
-local StateManager = require("core.state_manager")
-
--- Loaded now, so an update that replaces the files on disk never mixes them into this process
-local UpdateDialog = require("ui.dialogs.update_dialog")
+local Covers = require("covers")
+local Settings = require("settings")
+local SettingsMenu = require("ui.settings_menu")
+local UpdateDialog = require("update_ui")
 
 local OPDS = WidgetContainer:extend {
-    name = "opdsplus",
-    opds_settings_file = DataStorage:getSettingsDir() .. "/opdsplus.lua",
-    settings = nil,
-    servers = nil,
-    downloads = nil,
+	name = "opdsplus",
+	opds_settings_file = DataStorage:getSettingsDir() .. "/opdsplus.lua",
 }
 
+local function copyTable(value)
+	local result = {}
+	for key, item in pairs(value) do
+		result[key] = type(item) == "table" and copyTable(item) or item
+	end
+	return result
+end
+
 function OPDS:init()
-    -- Initialize settings
-    local settings_manager = Settings:new(self.opds_settings_file)
-    self.settings_manager = settings_manager
-    self.opds_settings = settings_manager.storage
-    self.settings = settings_manager.data
-
-    -- Initialize defaults
-    settings_manager:initializeDefaults()
-
-    if settings_manager.is_first_run then
-        self.updated = true -- first run, force flush
-    end
-
-    -- Initialize state manager singleton
-    StateManager.getInstance(self)
-
-    -- Load servers, downloads, and pending syncs
-    self.servers = self.opds_settings:readSetting("servers", Constants.DEFAULT_SERVERS)
-    self.downloads = self.opds_settings:readSetting("downloads", {})
-    self.pending_syncs = self.opds_settings:readSetting("pending_syncs", {})
-
-    self:onDispatcherRegisterActions()
-    self.ui.menu:registerToMainMenu(self)
-
-    local ok, err = pcall(UpdateDialog.cleanupLeftovers, self)
-    if not ok then
-        logger.warn("OPDS+ OTA: cleanup raised", err)
-    end
+	local manager = Settings:new(self.opds_settings_file)
+	self.settings_manager, self.opds_settings, self.settings = manager, manager.storage, manager.data
+	manager:initializeDefaults()
+	self.updated = manager.is_first_run or nil
+	-- Raw catalog, queue and pending-sync keys share the flat settings table so edits flush with it.
+	local defaults = { servers = Settings.DEFAULT_SERVERS, downloads = {}, pending_syncs = {} }
+	for key, default in pairs(defaults) do
+		local value = self.opds_settings:readSetting(key)
+		if value == nil then
+			value = copyTable(default)
+		end
+		self[key], self.settings[key] = value, value
+	end
+	self:onDispatcherRegisterActions()
+	self.ui.menu:registerToMainMenu(self)
+	local ok, err = pcall(UpdateDialog.cleanupLeftovers, self)
+	if not ok then logger.warn("OPDS+ OTA: cleanup raised", err) end
 end
 
 function OPDS:getCoverHeightRatio()
-    return self.settings.cover_height_ratio or Constants.DEFAULT_COVER_HEIGHT_RATIO
+	return self.settings.cover_height_ratio or Settings.DEFAULTS.cover_height_ratio
 end
 
 function OPDS:setCoverHeightRatio(ratio, preset_name)
-    self.settings.cover_height_ratio = ratio
-    self.settings.cover_size_preset = preset_name or "Custom"
-    self.opds_settings:saveSetting("settings", self.settings)
-    self.opds_settings:flush()
+	self.settings.cover_height_ratio = ratio
+	self.settings.cover_size_preset = preset_name or "Custom"
+	self.opds_settings:flush()
 end
 
 function OPDS:getCurrentPresetName()
-    return self.settings.cover_size_preset or "Regular"
+	return self.settings.cover_size_preset or "Regular"
 end
 
 function OPDS:saveSetting(key, value)
-    self.settings[key] = value
-    self.opds_settings:saveSetting("settings", self.settings)
-    self.opds_settings:flush()
+	self.settings[key] = value
+	self.opds_settings:flush()
 end
 
 function OPDS:getSetting(key)
-    if self.settings[key] ~= nil then
-        return self.settings[key]
-    end
-    return Constants.DEFAULT_FONT_SETTINGS[key]
+	return self.settings[key]
 end
 
 function OPDS:getAvailableFonts()
-    local fonts = {}
-
-    -- Add KOReader's built-in UI fonts first
-    table.insert(fonts, { name = "Default UI (Noto Sans)", value = "smallinfofont" })
-    table.insert(fonts, { name = "Alternative UI", value = "infofont" })
-
-    -- Scan font directories for available fonts
-    local font_dirs = {
-        "./fonts", -- KOReader's font directory
-    }
-
-    -- Add user's font directory if it exists
-    local user_font_dir = DataStorage:getDataDir() .. "/fonts"
-    if lfs.attributes(user_font_dir, "mode") == "directory" then
-        table.insert(font_dirs, user_font_dir)
-    end
-
-    local font_extensions = {
-        [".ttf"] = true,
-        [".otf"] = true,
-        [".ttc"] = true,
-    }
-
-    -- Scan directories for font files
-    local seen_fonts = {}
-    for i, font_dir in ipairs(font_dirs) do
-        if lfs.attributes(font_dir, "mode") == "directory" then
-            for entry in lfs.dir(font_dir) do
-                if entry ~= "." and entry ~= ".." then
-                    local path = font_dir .. "/" .. entry
-                    local mode = lfs.attributes(path, "mode")
-
-                    -- Check if it's a font file
-                    if mode == "file" then
-                        local ext = entry:match("%.([^.]+)$")
-                        if ext then
-                            ext = "." .. ext:lower()
-                            if font_extensions[ext] then
-                                local font_name = entry:match("^(.+)%.")
-                                if font_name and not seen_fonts[font_name] then
-                                    seen_fonts[font_name] = true
-                                    local display_name = font_name:gsub("%-", " "):gsub("_", " ")
-                                    table.insert(fonts, {
-                                        name = display_name,
-                                        value = font_name,
-                                    })
-                                end
-                            end
-                        end
-                        -- Also check subdirectories
-                    elseif mode == "directory" then
-                        local subdir_path = path
-                        for subentry in lfs.dir(subdir_path) do
-                            if subentry ~= "." and subentry ~= ".." then
-                                local subpath = subdir_path .. "/" .. subentry
-                                if lfs.attributes(subpath, "mode") == "file" then
-                                    local ext = subentry:match("%.([^.]+)$")
-                                    if ext then
-                                        ext = "." .. ext:lower()
-                                        if font_extensions[ext] then
-                                            local font_name = subentry:match("^(.+)%.")
-                                            if font_name and not seen_fonts[font_name] then
-                                                seen_fonts[font_name] = true
-                                                local display_name = font_name:gsub("%-", " "):gsub("_", " ")
-                                                table.insert(fonts, {
-                                                    name = display_name,
-                                                    value = font_name,
-                                                })
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    -- Sort alphabetically by display name
-    table.sort(fonts, function(a, b) return a.name < b.name end)
-
-    return fonts
+	local fonts = {
+		{ name = "Default UI (Noto Sans)", value = "smallinfofont" },
+		{ name = "Alternative UI", value = "infofont" },
+	}
+	local seen, extensions = {}, { ttf = true, otf = true, ttc = true }
+	local function scan(dir, nested)
+		local ok, iter, state = pcall(lfs.dir, dir)
+		if not ok then return end
+		for entry in iter, state do
+			local path = dir .. "/" .. entry
+			local mode = entry ~= "." and entry ~= ".." and lfs.attributes(path, "mode")
+			if mode == "directory" and not nested then
+				scan(path, true)
+			elseif mode == "file" then
+				local base, ext = entry:match("^(.+)%.([^.]+)$")
+				if base and extensions[ext:lower()] and not seen[base] then
+					seen[base] = true
+					fonts[#fonts + 1] = { name = base:gsub("[-_]", " "), value = base }
+				end
+			end
+		end
+	end
+	scan("./fonts", false)
+	scan(DataStorage:getDataDir() .. "/fonts", false)
+	table.sort(fonts, function(a, b)
+		return a.name < b.name
+	end)
+	return fonts
 end
 
 function OPDS:onDispatcherRegisterActions()
-    Dispatcher:registerAction("opdsplus_show_catalog",
-        { category = "none", event = "ShowOPDSPlusCatalog", title = _("OPDS Plus Catalog"), filemanager = true, }
-    )
-
-    Dispatcher:registerAction("opdsplus_sync_all",
-        { category = "none", event = "StartOPDSSyncAllCatalogs", title = _("OPDS Plus: Sync all catalogs"), filemanager = true, }
-    )
-
-    Dispatcher:registerAction("opdsplus_force_sync_all",
-        { category = "none", event = "StartOPDSForceSyncAllCatalogs", title = _("OPDS Plus: Force sync all catalogs"), filemanager = true, }
-    )
+	local actions = {
+		opdsplus_show_catalog = { event = "ShowOPDSPlusCatalog", title = _("OPDS Plus Catalog") },
+		opdsplus_sync_all = { event = "StartOPDSSyncAllCatalogs", title = _("OPDS Plus: Sync all catalogs") },
+		opdsplus_force_sync_all = { event = "StartOPDSForceSyncAllCatalogs", title = _("OPDS Plus: Force sync all catalogs") },
+	}
+	for id, action in pairs(actions) do
+		action.category = "none"
+		action.filemanager = true
+		Dispatcher:registerAction(id, action)
+	end
 end
 
 function OPDS:_createBrowserInstance()
-    return OPDSBrowser:new {
-        servers = self.servers,
-        downloads = self.downloads,
-        settings = self.settings,
-        pending_syncs = self.pending_syncs,
-        title = _("OPDS Plus Catalog"),
-        is_popout = false,
-        is_borderless = true,
-        title_bar_fm_style = true,
-        show_covers = true,
-        _manager = self,
-        file_downloaded_callback = function(file)
-            self:showFileDownloadedDialog(file)
-        end,
-        close_callback = function()
-            if self.opds_browser.download_list then
-                self.opds_browser.download_list.close_callback()
-            end
-            UIManager:close(self.opds_browser)
-            self.opds_browser = nil
-            if self.last_downloaded_file then
-                if self.ui.file_chooser then
-                    local pathname = util.splitFilePathName(self.last_downloaded_file)
-                    self.ui.file_chooser:changeToPath(pathname, self.last_downloaded_file)
-                end
-                self.last_downloaded_file = nil
-            end
-        end,
-    }
+	return OPDSBrowser:new {
+		servers = self.servers,
+		downloads = self.downloads,
+		settings = self.settings,
+		pending_syncs = self.pending_syncs,
+		title = _("OPDS Plus Catalog"),
+		is_popout = false,
+		is_borderless = true,
+		title_bar_fm_style = true,
+		show_covers = true,
+		_manager = self,
+		file_downloaded_callback = function(file)
+			self:showFileDownloadedDialog(file)
+		end,
+		close_callback = function()
+			local browser = self.opds_browser
+			if browser then
+				if browser.download_list then
+					browser.download_list.close_callback()
+				end
+				UIManager:close(browser)
+			end
+			self.opds_browser = nil
+			local file = self.last_downloaded_file
+			if file and self.ui and self.ui.file_chooser then
+				self.ui.file_chooser:changeToPath(util.splitFilePathName(file), file)
+			end
+			self.last_downloaded_file = nil
+		end,
+	}
 end
 
 function OPDS:_startSyncFromDispatcher(force_sync)
-    if UpdateDialog.restartGate() then
-        return
-    end
-    NetworkMgr:runWhenConnected(function()
-        -- Syncing overwrites the browser's catalog credentials, so never reuse the browser the user may have open.
-        -- This one is not shown and is not kept in self.opds_browser, which is only for the visible browser.
-        local browser = self:_createBrowserInstance()
-        browser.sync_force = force_sync
-        browser:checkSyncDownload()
-    end)
+	if UpdateDialog.restartGate() then return end
+	NetworkMgr:runWhenConnected(function()
+		-- Syncing overwrites browser credentials, so use a separate hidden browser and never self.opds_browser.
+		local browser = self:_createBrowserInstance()
+		browser.sync_force = force_sync
+		browser:checkSyncDownload()
+	end)
 end
 
 function OPDS:onStartOPDSSyncAllCatalogs()
-    self:_startSyncFromDispatcher(false)
+	self:_startSyncFromDispatcher(false)
 end
 
 function OPDS:onStartOPDSForceSyncAllCatalogs()
-    self:_startSyncFromDispatcher(true)
+	self:_startSyncFromDispatcher(true)
 end
 
 function OPDS:addToMainMenu(menu_items)
-    if not self.ui.document then -- FileManager menu only
-        menu_items.opdsplus = {
-            text = _("OPDS Plus Catalog"),
-            -- Put in search tab
-            sorting_hint = "search",
-            sub_item_table = SettingsMenu.create(self)
-        }
-    end
+	if self.ui.document then return end
+	menu_items.opdsplus = {
+		text = _("OPDS Plus Catalog"),
+		sorting_hint = "search",
+		sub_item_table = SettingsMenu.create(self),
+	}
 end
 
-function OPDS:showCoverSizeMenu()
-    SettingsDialogs.showCoverSizeMenu(self)
-end
-
-function OPDS:showCustomSizeDialog()
-    SettingsDialogs.showCustomSizeDialog(self)
-end
-
-function OPDS:showFontSelectionMenu(setting_key, title)
-    SettingsDialogs.showFontSelectionMenu(self, setting_key, title)
-end
-
-function OPDS:showSizeSelectionMenu(setting_key, title, min_size, max_size, default_size)
-    SettingsDialogs.showSizeSelectionMenu(self, setting_key, title, min_size, max_size, default_size)
-end
-
-function OPDS:showGridLayoutMenu()
-    SettingsDialogs.showGridLayoutMenu(self)
-end
-
-function OPDS:showGridColumnsMenu()
-    SettingsDialogs.showGridColumnsMenu(self)
-end
-
-function OPDS:showGridBorderMenu()
-    SettingsDialogs.showGridBorderMenu(self)
-end
-
-function OPDS:showGridBorderSizeMenu()
-    SettingsDialogs.showGridBorderSizeMenu(self)
-end
-
-function OPDS:showGridBorderColorMenu()
-    SettingsDialogs.showGridBorderColorMenu(self)
-end
-
-function OPDS:showCoverCacheSizeDialog()
-    SettingsDialogs.showCoverCacheSizeDialog(self)
-end
-
-function OPDS:showCoverCacheTTLDialog()
-    SettingsDialogs.showCoverCacheTTLDialog(self)
-end
-
-function OPDS:clearCoverCache()
-    SettingsDialogs.clearCoverCache()
+for name, handler in pairs(SettingsMenu) do
+	if name ~= "create" then
+		OPDS[name] = function(self, ...)
+			return handler(self, ...)
+		end
+	end
 end
 
 function OPDS:onShowOPDSPlusCatalog()
-    if UpdateDialog.restartGate() then
-        return
-    end
-    self.opds_browser = self:_createBrowserInstance()
-    UIManager:show(self.opds_browser)
-    self.opds_browser:openDefaultCatalog()
-    UpdateDialog.scheduleAutoCheck(self)
+	if UpdateDialog.restartGate() then return end
+	self.opds_browser = self:_createBrowserInstance()
+	UIManager:show(self.opds_browser)
+	self.opds_browser:openDefaultCatalog()
+	UpdateDialog.scheduleAutoCheck(self)
 end
 
 function OPDS:showFileDownloadedDialog(file)
-    self.last_downloaded_file = file
-    UIManager:show(ConfirmBox:new {
-        text = T(_("File saved to:\n%1\nWould you like to read the downloaded book now?"), BD.filepath(file)),
-        ok_text = _("Read now"),
-        ok_callback = function()
-            self.last_downloaded_file = nil
-            self.opds_browser.close_callback()
-            if self.ui.document then
-                self.ui:switchDocument(file)
-            else
-                self.ui:openFile(file)
-            end
-        end,
-    })
+	self.last_downloaded_file = file
+	UIManager:show(ConfirmBox:new {
+		text = T(_("File saved to:\n%1\nWould you like to read the downloaded book now?"), BD.filepath(file)),
+		ok_text = _("Read now"),
+		ok_callback = function()
+			self.last_downloaded_file = nil
+			if self.opds_browser then
+				self.opds_browser.close_callback()
+			end
+			if self.ui.document then
+				self.ui:switchDocument(file)
+			else
+				self.ui:openFile(file)
+			end
+		end,
+	})
 end
 
 function OPDS:onFlushSettings()
-    if self.updated then
-        self.opds_settings:flush()
-        self.updated = nil
-    end
+	if self.updated then
+		self.opds_settings:flush()
+		self.updated = nil
+	end
 end
 
 function OPDS:onSuspend()
-    UpdateDialog.cancelCheck()
+	UpdateDialog.cancelCheck()
 end
 
-function OPDS:onCloseWidget()
-    UpdateDialog.cancelCheck()
-end
+OPDS.onCloseWidget = OPDS.onSuspend
 
--- Called by KOReader's plugin manager for "Delete plugin and settings". Downloaded books are left alone.
--- The plugin folder may already be gone when this runs, so it must not load any modules lazily.
+-- Called by KOReader's plugin manager for "Delete plugin and settings"; files may already be gone, downloads stay.
 function OPDS:deletePluginSettings()
-    UpdateDialog.cancelCheck()
-    self.settings_manager:delete()
-    ImageLoader.purgeCache()
-    self.updated = nil
+	UpdateDialog.cancelCheck()
+	self.settings_manager:delete()
+	Covers.purgeCache()
+	self.updated = nil
 end
 
 return OPDS

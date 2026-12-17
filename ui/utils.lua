@@ -1,162 +1,64 @@
 local Blitbuffer = require("ffi/blitbuffer")
+local CenterContainer = require("ui/widget/container/centercontainer")
 local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
+local InfoMessage = require("ui/widget/infomessage")
 local RenderText = require("ui/rendertext")
 local Screen = require("device").screen
 local Size = require("ui/size")
 local TextWidget = require("ui/widget/textwidget")
+local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
-local CenterContainer = require("ui/widget/container/centercontainer")
 local util = require("util")
 local _ = require("gettext")
 
 local UIUtils = {}
-
--- Parse title and author from entry data
 function UIUtils.parseTitleAuthor(entry)
-	local title = entry.title
-	local author = entry.author
-
-	if not title or title == "" then
-		if entry.text then
-			local title_part, author_part = entry.text:match("^(.+)%s*%-%s*(.+)$")
-			if title_part and author_part then
-				title = title_part
-				if not author or author == "" then
-					author = author_part
-				end
-			else
-				title = entry.text
-			end
-		end
+	local title, author = entry.title, entry.author
+	if (not title or title == "") and entry.text then
+		local title_part, author_part = entry.text:match("^(.+)%s*%-%s*(.+)$")
+		title = title_part or entry.text
+		if title_part and (not author or author == "") then author = author_part end
 	end
-
 	return title or _("Unknown"), author
 end
-
--- Create a placeholder cover widget
-function UIUtils.createPlaceholderCover(width, height, status)
-	local placeholder_bg_color = Blitbuffer.COLOR_LIGHT_GRAY
-	local text_color = Blitbuffer.COLOR_DARK_GRAY
-
-	local display_text
-	local icon
-
-	if status == "loading" then
-		icon = "⏳"
-		display_text = _("Loading...")
-	elseif status == "error" then
-		icon = "⚠"
-		display_text = _("Failed")
-	else
-		icon = "📖"
-		display_text = _("No Cover")
+function UIUtils.formatSeriesInfo(series, series_index)
+	return series and series ~= "" and (series_index and series_index ~= "" and (series .. " #" .. series_index) or series) or nil
+end
+function UIUtils.defaultFilename(item) return util.replaceAllInvalidChars(item.author and (item.author .. " - " .. item.title) or item.title) end
+function UIUtils.truncateText(text, face, max_width)
+	if not text or text == "" then return text end
+	local function width(str) return RenderText:sizeUtf8Text(0, Screen:getWidth(), face, str).x end
+	if width(text) <= max_width then return text end
+	local chars, ellipsis = util.splitToChars(text), "…"
+	local low, high, best, room = 1, #chars, 0, max_width - width("…")
+	while low <= high do
+		local mid = math.floor((low + high) / 2)
+		if width(table.concat(chars, "", 1, mid)) <= room then best, low = mid, mid + 1 else high = mid - 1 end
 	end
-
-	-- Standardize font scaling (logic combined from grid/list)
-	local font_size = math.floor(height / 10)
-	if font_size < 10 then font_size = 10 end
-	if font_size > 14 then font_size = 14 end
-
-	local icon_widget = TextWidget:new {
-		text = icon,
-		face = Font:getFace("infofont", font_size * 2),
-		fgcolor = text_color,
-	}
-
-	local text_widget = TextWidget:new {
-		text = display_text,
-		face = Font:getFace("smallinfofont", font_size),
-		fgcolor = text_color,
-	}
-
+	local result = table.concat(chars, "", 1, math.max(best, 1))
+	local last_space = result:reverse():find(" ")
+	if last_space and last_space < 15 then result = result:sub(1, -(last_space + 1)) end
+	return result .. ellipsis
+end
+function UIUtils.createPlaceholderCover(width, height, status)
+	local icon, label = "📖", _("No Cover")
+	if status == "loading" then icon, label = "⏳", _("Loading...") elseif status == "error" then icon, label = "⚠", _("Failed") end
+	local size = math.max(10, math.min(14, math.floor(height / 10)))
+	local function labelWidget(text, face, point) return TextWidget:new { text = text, face = Font:getFace(face, point), fgcolor = Blitbuffer.COLOR_DARK_GRAY } end
 	return FrameContainer:new {
-		width = width,
-		height = height,
-		padding = 0,
-		margin = 0,
-		bordersize = Size.border.default or 2,
-		background = placeholder_bg_color,
+		width = width, height = height, padding = 0, margin = 0, bordersize = Size.border.default or 2, background = Blitbuffer.COLOR_LIGHT_GRAY,
 		CenterContainer:new {
-			dimen = Geom:new {
-				w = width,
-				h = height,
-			},
+			dimen = Geom:new { w = width, h = height },
 			VerticalGroup:new {
-				align = "center",
-				icon_widget,
-				VerticalSpan:new { width = font_size / 2 },
-				text_widget,
+				align = "center", labelWidget(icon, "infofont", size * 2),
+				VerticalSpan:new { width = size / 2 }, labelWidget(label, "smallinfofont", size),
 			},
 		},
 	}
 end
-
--- Helper function to truncate text with ellipsis using binary search
-function UIUtils.truncateText(text, face, max_width)
-	if not text or text == "" then
-		return text
-	end
-
-	local measured_width = RenderText:sizeUtf8Text(0, Screen:getWidth(), face, text).x
-
-	if measured_width <= max_width then
-		return text
-	end
-
-	local ellipsis = "…"
-	local ellipsis_width = RenderText:sizeUtf8Text(0, Screen:getWidth(), face, ellipsis).x
-	local available_width = max_width - ellipsis_width
-
-	local left, right = 1, #text
-	local best_length = 1
-
-	while left <= right do
-		local mid = math.floor((left + right) / 2)
-		local test_text = util.splitToChars(text)
-		local truncated = ""
-		for i = 1, mid do
-			truncated = truncated .. (test_text[i] or "")
-		end
-
-		local test_width = RenderText:sizeUtf8Text(0, Screen:getWidth(), face, truncated).x
-
-		if test_width <= available_width then
-			best_length = mid
-			left = mid + 1
-		else
-			right = mid - 1
-		end
-	end
-
-	local result_chars = util.splitToChars(text)
-	local result = ""
-	for i = 1, best_length do
-		result = result .. (result_chars[i] or "")
-	end
-
-	-- Try to break at word boundary
-	local last_space = result:reverse():find(" ")
-	if last_space and last_space < 15 then
-		result = result:sub(1, -(last_space + 1))
-	end
-
-	return result .. ellipsis
-end
-
--- Format series information
-function UIUtils.formatSeriesInfo(series, series_index)
-	if not series or series == "" then
-		return nil
-	end
-
-	if series_index and series_index ~= "" then
-		return series .. " #" .. series_index
-	end
-
-	return series
-end
-
+function UIUtils.info(text, timeout) UIManager:show(InfoMessage:new { text = text, timeout = timeout }) end
+function UIUtils.cancelButton(getDialog) return { text = _("Cancel"), id = "close", callback = function() UIManager:close(getDialog()) end } end
 return UIUtils

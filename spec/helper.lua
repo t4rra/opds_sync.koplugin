@@ -1,248 +1,136 @@
--- Test bootstrap for OPDS Plus, loaded by busted before the specs (see .busted).
---
--- The plugin is written for KOReader, but its non-UI code needs only a few KOReader modules. This
--- file makes the plugin loadable under plain LuaJIT: it points `package.path` at the plugin and at
--- spec/, and registers small stand-ins for the KOReader modules nearly every module requires
--- (gettext, logger, ffi/util, util, libs/libkoreader-lfs). Heavier stand-ins live in spec/support/ and
--- are installed per spec with helper.stub() or passed to helper.load().
---
--- Environment:
---   PLUGIN_ROOT  plugin tree to test; defaults to the repository root. Point it at an extracted
---                release zip to check that the package is complete.
---
--- Typical spec:
---   local helper = require("helper")
---   describe("Thing", function()
---       local Thing
---       before_each(function()
---           helper.reset()
---           Thing = helper.load("utils.thing", { datastorage = my_stub })
---       end)
---       after_each(helper.reset)
---   end)
--- Loaded once per run: busted runs this file as the helper, and specs then require() it. During a first
--- require() Lua leaves a placeholder in package.loaded, so only a table counts as "already loaded".
-if type(package.loaded.helper) == "table" then
-	return package.loaded.helper
-end
-
+-- Minimal busted bootstrap: no KOReader install, no network.
+if type(package.loaded.helper) == "table" then return package.loaded.helper end
 local lfs = require("lfs")
-local fs
-
 local helper = {}
 package.loaded.helper = helper
-
-local function absolute(path)
-	if path:sub(1, 1) == "/" then
-		return path
+local function absolute(path) return path:sub(1, 1) == "/" and path or (lfs.currentdir() .. "/" .. path:gsub("^%./", "")) end
+helper.spec_dir = absolute(debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "spec"):gsub("/$", "")
+helper.root = absolute(os.getenv("PLUGIN_ROOT") or helper.spec_dir:match("^(.*)/spec_new$")
+	or helper.spec_dir:match("^(.*)/spec$") or lfs.currentdir()):gsub("/$", "")
+package.path = helper.root .. "/?.lua;" .. helper.spec_dir .. "/?.lua;" .. package.path
+local tmpdirs, tmp_counter = {}, 0
+local function removeTree(path)
+	local mode = lfs.attributes(path, "mode")
+	if not mode then return end
+	if mode ~= "directory" then os.remove(path) else
+		for name in lfs.dir(path) do if name ~= "." and name ~= ".." then removeTree(path .. "/" .. name) end end
+		lfs.rmdir(path)
 	end
-	return lfs.currentdir() .. "/" .. path:gsub("^%./", "")
 end
-
-local spec_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "spec"
-helper.spec_root = absolute(spec_dir):gsub("/$", "")
-helper.root = helper.spec_root:match("^(.*)/spec$") or lfs.currentdir()
-helper.plugin_root = absolute(os.getenv("PLUGIN_ROOT") or helper.root):gsub("/$", "")
-
--- Top-level directories that aren't part of the plugin when PLUGIN_ROOT is the repository itself.
-helper.non_runtime_dirs = { spec = true, scripts = true, tools = true, docs = true, dist = true }
-
--- Entries relative to the working directory are dropped: they would let a file missing from
--- PLUGIN_ROOT (say, from a release zip) be found in the checkout instead.
-local function foreign_path_entries()
-	local kept = {}
-	for entry in package.path:gmatch("[^;]+") do
-		if entry:sub(1, 2) ~= "./" and entry:sub(1, 1) ~= "?" then
-			kept[#kept + 1] = entry
-		end
-	end
-	return table.concat(kept, ";")
+function helper.tmpdir()
+	local base = (os.getenv("TMPDIR") or "/tmp"):gsub("/$", ""); tmp_counter = tmp_counter + 1
+	local path = string.format("%s/opds_plus_spec_%d_%d", base, os.time(), tmp_counter)
+	assert(lfs.mkdir(path), "could not create " .. path); tmpdirs[#tmpdirs + 1] = path; return path
 end
-
-package.path = table.concat({
-	helper.plugin_root .. "/?.lua",
-	helper.spec_root .. "/vendor/?.lua",
-	helper.spec_root .. "/?.lua",
-	foreign_path_entries(),
-}, ";")
-
-fs = require("support.fs")
-helper.fs = fs
--- From here on, live os.remove, os.rename and lfs.rmdir raise for paths outside a helper.tmpdir().
-fs.install_guards()
-
--- Stand-ins registered for every spec. Their factories run again after helper.reset(), so each
--- test sees fresh state (for example an empty logger.calls).
 local baseline_names = {}
-
-local function baseline(name, factory)
-	baseline_names[#baseline_names + 1] = name
-	package.preload[name] = factory
-end
-
+local function baseline(name, factory) baseline_names[#baseline_names + 1] = name; package.preload[name] = factory end
 baseline("gettext", function()
-	local gettext = {}
-	function gettext.ngettext(singular, plural, n)
-		return n == 1 and singular or plural
-	end
-	function gettext.pgettext(_, msgid)
-		return msgid
-	end
-	function gettext.npgettext(_, singular, plural, n)
-		return n == 1 and singular or plural
-	end
-	return setmetatable(gettext, {
-		__call = function(_, msgid)
-			return msgid
-		end,
-	})
+	local g = {}
+	function g.ngettext(s, p, n) return n == 1 and s or p end
+	function g.pgettext(_, msgid) return msgid end
+	function g.npgettext(_, s, p, n) return n == 1 and s or p end
+	return setmetatable(g, { __call = function(_, msgid) return msgid end })
 end)
 
 baseline("logger", function()
-	---@class SpecLogger
-	---@field calls table[]
-	---@field levels table<string, integer>
-	---@field logged fun(level: string, text: string): boolean
-	---@field [string] function|table
-	local logger = { calls = {}, levels = { dbg = 1, info = 2, warn = 3, err = 4 } }
-	for level in pairs(logger.levels) do
-		logger[level] = function(...)
-			logger.calls[#logger.calls + 1] = { level = level, n = select("#", ...), ... }
-		end
-	end
-	-- Whether any call at `level` has a string argument containing `text` (plain match).
-	function logger.logged(level, text)
-		for _, call in ipairs(logger.calls) do
-			if call.level == level then
-				for i = 1, call.n do
-					if type(call[i]) == "string" and call[i]:find(text, 1, true) then
-						return true
-					end
-				end
-			end
-		end
-		return false
-	end
+	local logger = { calls = {} }
+	for _, level in ipairs({ "dbg", "info", "warn", "err" }) do logger[level] = function(...) logger.calls[#logger.calls + 1] = { level = level, ... } end end
 	return logger
 end)
-
+baseline("json", function()
+	local null = setmetatable({}, { __tostring = function() return "null" end })
+	return { util = { null = null }, decode = setmetatable({}, { __call = function(_, text)
+		local value, _, err = require("dkjson").decode(text, 1, null); if err then error(err) end; return value
+	end }) }
+end)
 baseline("ffi/util", function()
-	-- Same behaviour as ffi/util.template in KOReader, without table.pack (plain LuaJIT lacks it).
 	local function template(str, ...)
-		if select("#", ...) == 0 then
-			return str
-		end
+		if select("#", ...) == 0 then return str end
 		local params = { ... }
-		local result = string.gsub(str, "%%([1-9][0-9]?)", function(i)
-			return params[tonumber(i)]
-		end)
-		return result
+		return (str:gsub("%%([1-9][0-9]?)", function(i) return tostring(params[tonumber(i)]) end))
 	end
 	return { template = template }
 end)
-
-baseline("util", function()
-	return dofile(helper.spec_root .. "/support/util_stub.lua")
-end)
-
-baseline("libs/libkoreader-lfs", function()
-	return lfs
-end)
-
+baseline("util", function() return dofile(helper.spec_dir .. "/util.lua") end)
+baseline("libs/libkoreader-lfs", function() return lfs end)
 baseline("datastorage", function()
-	return require("support.datastorage").new(helper.tmpdir())
+	local root = helper.tmpdir()
+	return { getDataDir = function() return root end, getFullDataDir = function() return root end, getSettingsDir = function() return root .. "/settings" end }
 end)
-
-local overridden = {}
-local saved_globals = {}
-
-local function owned_by_plugin(name)
-	return type(name) == "string"
-		and lfs.attributes(helper.plugin_root .. "/" .. name:gsub("%.", "/") .. ".lua", "mode") == "file"
+baseline("luasettings", function()
+	return { new = function() return { readSetting = function(_, _, d) return d end, saveSetting = function() end, flush = function() end } end }
+end)
+function helper.mkdirp(path)
+	if lfs.attributes(path, "mode") == "directory" then return end
+	local parent = path:match("^(.*)/[^/]+$"); if parent and parent ~= "" then helper.mkdirp(parent) end; assert(lfs.mkdir(path))
 end
-
---- Replaces a module for the current test; helper.reset() puts the original back.
--- @param name string Module name as passed to require()
--- @param value any The module (any truthy value, including a function)
+function helper.write(path, content)
+	local parent = path:match("^(.*)/[^/]+$"); if parent then helper.mkdirp(parent) end
+	local file = assert(io.open(path, "wb")); file:write(content); file:close()
+end
+function helper.read(path)
+	local file = io.open(path, "rb"); if not file then return nil end; local content = file:read("*a"); file:close(); return content
+end
+function helper.exists(path) return lfs.symlinkattributes(path, "mode") ~= nil end
+function helper.mode(path) return lfs.symlinkattributes(path, "mode") end
+function helper.fake_http()
+	local fake = { requests = {}, routes = {} }
+	function fake:on(match, response) self.routes[#self.routes + 1] = { match = match, response = response }; return self end
+	function fake.request(req, options)
+		local url = type(req) == "string" and req or req.url
+		local method = type(req) == "string" and "GET" or (req.method or "GET")
+		local headers = type(req) == "table" and req.headers or {}
+		local body
+		if type(req) == "table" then
+			if req.source then
+				local chunks = {}; while true do local chunk = req.source(); if not chunk then break end; chunks[#chunks + 1] = chunk end; body = table.concat(chunks)
+			elseif req.body then body = req.body end
+		end
+		local record = { url = url, method = method, headers = {}, body = body, options = options, raw = type(req) == "table" and req or nil }
+		for key, value in pairs(headers) do record.headers[key] = value end
+		if type(req) == "table" then record.user, record.password, record.redirect = req.user, req.password, req.redirect end; fake.requests[#fake.requests + 1] = record
+		local response, match
+		for _, route in ipairs(fake.routes) do match = route.match or route.url; if (type(match) == "string" and match == url) or (type(match) == "function" and match(url, req)) then response = route.response; break end end
+		if response == nil then return nil, "connection refused" end
+		if type(response) == "function" then response = response(req, body, options) end
+		if response.error then return nil, response.error end
+		local code, response_body, response_headers = response.code or 200, response.body or "", {}
+		for name, value in pairs(response.headers or {}) do response_headers[name:lower()] = value end
+		local function send_sink(sink)
+			if response_body ~= "" then local ok, err = sink(response_body); if not ok then return nil, err end end; sink(nil); return true
+		end
+		if options and options.sink then
+			local sink, err = options.sink(); if not sink then return nil, err end; local ok, sink_err = send_sink(sink); if not ok then return nil, sink_err end
+		elseif type(req) == "table" and req.sink and not (method == "HEAD" or code == 204 or code == 304 or code < 200) then
+			local ok, err = send_sink(req.sink); if not ok then return nil, err end
+		end
+		return 1, code, response_headers, response.status or ("HTTP/1.1 " .. tostring(code)), { url = url, redirects = 0, body = response.body or "" }
+	end
+	return fake
+end
+local overridden, saved_globals = {}, {}
 function helper.stub(name, value)
-	if overridden[name] == nil then
-		overridden[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-	end
-	package.preload[name] = nil
-	package.loaded[name] = value
+	if overridden[name] == nil then overridden[name] = { loaded = package.loaded[name], preload = package.preload[name] } end
+	package.preload[name], package.loaded[name] = nil, value
 end
-
---- Replaces a global for the current test; helper.reset() puts the original back.
 function helper.global(name, value)
-	if saved_globals[name] == nil then
-		saved_globals[name] = { value = _G[name] }
-	end
-	_G[name] = value
+	if saved_globals[name] == nil then saved_globals[name] = { value = _G[name] } end; _G[name] = value
 end
-
---- Stubs the given modules (name -> module) and requires `name`.
 function helper.load(name, stubs)
-	for stub_name, value in pairs(stubs or {}) do
-		helper.stub(stub_name, value)
-	end
-	return require(name)
+	for stub_name, value in pairs(stubs or {}) do helper.stub(stub_name, value) end; return require(name)
 end
-
---- A fresh /tmp/opds_plus_test_* dir, removed by helper.reset(). The only place specs may write or delete.
-function helper.tmpdir()
-	return fs.tmpdir()
+local function is_plugin_module(name)
+	if lfs.attributes(helper.root .. "/" .. name:gsub("%.", "/") .. ".lua", "mode") == "file" then return true end
+	local prefix = name:match("^([^%.]+)[%./]")
+	return prefix == "lib" or prefix == "net" or prefix == "feed" or prefix == "ui"
 end
-
---- Contents of a file under spec/fixtures, such as "opds1/komga_pse.xml".
-function helper.fixture(path)
-	local content = fs.read(helper.spec_root .. "/fixtures/" .. path)
-	assert(content, "missing fixture: " .. path)
-	return content
-end
-
---- Forgets everything a test did to the module system: plugin modules (so singletons and require-time
--- state start over), stand-ins, stubs, globals and temp dirs.
 function helper.reset()
-	for name in pairs(package.loaded) do
-		if owned_by_plugin(name) then
-			package.loaded[name] = nil
-		end
-	end
-	for _, name in ipairs(baseline_names) do
-		package.loaded[name] = nil
-	end
-	for name, saved in pairs(overridden) do
-		package.loaded[name] = saved.loaded
-		package.preload[name] = saved.preload
-	end
+	for name in pairs(package.loaded) do if is_plugin_module(name) then package.loaded[name] = nil end end
+	for name, saved in pairs(overridden) do package.loaded[name], package.preload[name] = saved.loaded, saved.preload end
 	overridden = {}
-	for name, saved in pairs(saved_globals) do
-		_G[name] = saved.value
-	end
+	for name, saved in pairs(saved_globals) do _G[name] = saved.value end
 	saved_globals = {}
-	fs.cleanup()
+	for _, name in ipairs(baseline_names) do package.loaded[name] = nil end
+	for i = #tmpdirs, 1, -1 do removeTree(tmpdirs[i]); tmpdirs[i] = nil end
 end
-
---- Every module of the plugin tree under test, as require() names, sorted.
-function helper.plugin_modules()
-	local modules = {}
-	local function walk(dir, prefix)
-		for name in lfs.dir(dir) do
-			local path = dir .. "/" .. name
-			local mode = lfs.attributes(path, "mode")
-			if mode == "directory" then
-				local skip = name:sub(1, 1) == "." or (prefix == "" and helper.non_runtime_dirs[name])
-				if not skip then
-					walk(path, prefix .. name .. ".")
-				end
-			elseif mode == "file" and name:match("%.lua$") then
-				modules[#modules + 1] = prefix .. name:gsub("%.lua$", "")
-			end
-		end
-	end
-	walk(helper.plugin_root, "")
-	table.sort(modules)
-	return modules
-end
-
 return helper

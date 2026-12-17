@@ -2,7 +2,53 @@
 
 import unittest
 
-from build_release import BuildError, check_tag, release_notes
+from build_release import (
+    BuildError,
+    NON_RUNTIME,
+    REQUIRED,
+    SHIPPED,
+    check_tag,
+    release_notes,
+)
+
+EXPECTED_SHIPPED = (
+    "main.lua",
+    "_meta.lua",
+    "opds_plus_version.lua",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md",
+    "lib",
+    "net",
+    "feed",
+    "ui",
+    "catalog.lua",
+    "downloads.lua",
+    "mirror.lua",
+    "sync.lua",
+    "stream_progress.lua",
+    "stream_provider.lua",
+    "stream.lua",
+    "covers.lua",
+    "cover_loader.lua",
+    "updater.lua",
+    "update_ui.lua",
+    "settings.lua",
+)
+
+
+class ShippedLayoutTest(unittest.TestCase):
+    def test_shipped_matches_the_runtime_layout(self):
+        self.assertEqual(SHIPPED, EXPECTED_SHIPPED)
+
+    def test_deleted_runtime_directories_are_not_shipped(self):
+        for old_dir in ("config", "core", "models", "services", "utils"):
+            self.assertNotIn(old_dir, SHIPPED)
+
+    def test_required_files_and_non_runtime_directories(self):
+        for required in REQUIRED:
+            self.assertIn(required, SHIPPED)
+        self.assertEqual(NON_RUNTIME, ("spec", "scripts", "tools", "docs"))
 
 CHANGELOG = """# Changelog
 

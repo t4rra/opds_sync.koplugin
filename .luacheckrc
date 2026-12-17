@@ -35,7 +35,6 @@ exclude_files = {
     "**/*.zip",
     "**/*.png",
     ".github/*",
-    "spec/vendor/**", -- third-party copies, kept unmodified
     ".lua_env/**",    -- local test toolchain, see scripts/setup_test_env.sh
     ".tools/**",
     "dist/**",

@@ -18,7 +18,6 @@ local function new_sha2()
 	end
 	return M
 end
-local function auth_backend() return { null = {}, decode = function() return { id = "https://a.example/auth", title = "Library", authentication = { { type = "http://opds-spec.org/auth/basic" } } } end } end
 
 describe("net.http", function()
 	local Http, fake, socketutil, sha2
@@ -48,11 +47,6 @@ describe("net.http", function()
 		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/start", { code = 302, headers = { Location = "http://a.example/end" } }); fake:on("http://a.example/end", { code = 200 })
 		local downgrade_ok, downgrade_code, downgrade_headers = Http.request({ url = "https://a.example/start" })
 		eq(1, downgrade_ok); eq(302, downgrade_code); eq("http://a.example/end", downgrade_headers.location); same({ "https://a.example/start" }, { fake.requests[1].url })
-		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/start", { code = 302, headers = { Location = "http://a.example/end" } })
-		local refused, err, _, _, refused_info = Http.request({ url = "https://a.example/start" }, { https_only = true })
-		is_nil(refused); eq(Http.Errors.INSECURE_REDIRECT, err); eq("http://a.example/end", refused_info.url); eq(1, #fake.requests)
-		fake.routes, fake.requests = {}, {}; refused, err = Http.request({ url = "http://a.example/start" }, { https_only = true })
-		is_nil(refused); eq(Http.Errors.UNSUPPORTED_PROTOCOL, err); eq(0, #fake.requests)
 	end)
 
 	it("keeps credentials/custom headers same-origin and strips them cross-origin, with request precedence", function()
@@ -78,20 +72,12 @@ describe("net.http", function()
 		eq("mine", second["x-api-key"]); is_nil(second["X-Api-Key"]); eq("key-b", second["X-B-Only"])
 	end)
 
-	it("does not mutate requests, preserves options, enforces allow_host, max_bytes, fresh sinks and cache keys", function()
+	it("does not mutate requests, preserves options, serves fresh sinks and scopes cache keys", function()
 		fake:on("https://A.Example:8443/start", { code = 302, headers = { Location = "https://B.Example/end" } }); fake:on("https://B.Example/end", { code = 200 })
-		local seen = {}
 		local request = { url = "https://A.Example:8443/start", method = "HEAD", verify = "peer", cafile = "/ca.pem", headers = { Accept = "text/xml" } }
-		local ok, code = Http.request(request, { allow_host = function(host) seen[#seen + 1] = host; return true end })
+		local ok, code = Http.request(request)
 		eq(1, ok); eq(200, code); eq("https://A.Example:8443/start", request.url); eq("HEAD", request.method); same({ Accept = "text/xml" }, request.headers); is_nil(request.sink)
-		for _, hop in ipairs(fake.requests) do eq("HEAD", hop.method); eq("peer", hop.raw.verify); eq("/ca.pem", hop.raw.cafile); is_false(hop.redirect) end; same({ "a.example", "b.example" }, seen)
-		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/start", { code = 302, headers = { Location = "https://evil.example/end" } })
-		local refused, err = Http.request({ url = "https://a.example/start" }, { allow_host = function(host) return host == "a.example" end })
-		is_nil(refused); eq(Http.Errors.HOST_NOT_ALLOWED, err); eq(1, #fake.requests)
-		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/big", { code = 200, body = string.rep("x", 20) })
-		local big_ok, big_err = Http.request({ url = "https://a.example/big" }, { max_bytes = 10 }); is_nil(big_ok); eq(Http.Errors.TOO_LARGE, big_err)
-		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/exact", { code = 200, body = string.rep("x", 10) })
-		local exact_ok, exact_code, _, _, exact_info = Http.request({ url = "https://a.example/exact" }, { max_bytes = 10 }); eq(1, exact_ok); eq(200, exact_code); eq(10, #exact_info.body)
+		for _, hop in ipairs(fake.requests) do eq("HEAD", hop.method); eq("peer", hop.raw.verify); eq("/ca.pem", hop.raw.cafile); is_false(hop.redirect) end
 		fake.routes, fake.requests = {}, {}; fake:on("https://a.example/start", { code = 302, headers = { Location = "/end" }, body = "moved" }); fake:on("https://a.example/end", { code = 200, body = "payload" })
 		local bodies = {}
 		local sink_ok, sink_code, _, _, sink_info = Http.request({ url = "https://a.example/start" }, { sink = function()
@@ -118,37 +104,5 @@ describe("net.http", function()
 			local case_ok, case_err = Http.fetch(case[1]); is_false(case_ok, case[1]); match(case[3], tostring(case_err), case[1]); if case[4] then eq(case[4], #fake.requests, case[1]) end
 		end
 		fake.routes, fake.requests = {}, {}; local net_ok, net_err = Http.fetch("https://a.example/unreachable"); is_false(net_ok); match("Network", tostring(net_err))
-	end)
-
-	describe("fetchAuthDocument", function()
-		local function lfs_stub(mode)
-			local queried = {}
-			return { queried = queried, attributes = function(path, field)
-				queried[#queried + 1] = path; if field == nil then return mode and { mode = mode } or nil end; if field == "mode" then return mode end
-			end }
-		end
-		it("refuses non-https, cross-origin, malformed addresses and missing CA before any socket", function()
-			local no_ca = lfs_stub(nil); setup({ ["libs/libkoreader-lfs"] = no_ca, lfs = no_ca })
-			local doc, err = Http.fetchAuthDocument("https://a.example/auth", "https://a.example/opds"); is_nil(doc); assert.is_string(err); eq(0, #fake.requests)
-			local with_ca = lfs_stub("file"); setup({ ["libs/libkoreader-lfs"] = with_ca, lfs = with_ca })
-			for _, case in ipairs({ { "http://a.example/auth", "https://a.example/opds" }, { "https://b.example/auth", "https://a.example/opds" }, { "https://user@a.example/auth", "https://a.example/opds" },
-				{ "https://a.example/auth\n", "https://a.example/opds" }, { "https://a.example\\auth", "https://a.example/opds" }, { "https://a.example/auth", "http://a.example/opds" }, { "not a url", "https://a.example/opds" } }) do
-				doc, err = Http.fetchAuthDocument(case[1], case[2]); is_nil(doc, case[1]); assert.is_string(err, case[1])
-			end
-			eq(0, #fake.requests)
-		end)
-		it("fetches with verified TLS and no credentials, custom headers or redirects", function()
-			local lfs = lfs_stub("file"); setup({ ["libs/libkoreader-lfs"] = lfs, lfs = lfs, rapidjson = auth_backend() })
-			Http.setCatalogs({ { url = "https://a.example/opds", headers = { { name = "X-Api-Key", value = "catalog-secret" } } } })
-			fake:on("https://a.example/auth", { code = 200, body = "{}", headers = { ["Content-Type"] = "application/opds-authentication+json; charset=utf-8" } })
-			local doc, err = Http.fetchAuthDocument("https://a.example/auth", "https://a.example/opds"); is_nil(err); eq("Library", doc.title); eq(1, #fake.requests); local request = fake.requests[1]
-			eq("GET", request.method); eq("https://a.example/auth", request.url); is_nil(request.user); is_nil(request.password); is_false(request.redirect)
-			eq("application/opds-authentication+json", request.headers.Accept); eq("identity", request.headers["Accept-Encoding"])
-			for _, name in ipairs({ "Authorization", "authorization", "Cookie", "cookie", "X-Api-Key", "x-api-key" }) do is_nil(request.headers[name], name) end
-			eq("peer", request.raw.verify); assert.is_function(request.raw.create); assert.is_truthy(lfs.queried[1]); eq(lfs.queried[1], request.raw.cafile)
-			fake.routes, fake.requests = {}, {}; fake:on("https://a.example/auth", { code = 302, headers = { Location = "https://a.example/other" } })
-			fake:on("https://a.example/other", { code = 200, body = "{}", headers = { ["Content-Type"] = "application/opds-authentication+json" } })
-			doc, err = Http.fetchAuthDocument("https://a.example/auth", "https://a.example/opds"); is_nil(doc); assert.is_string(err); eq(1, #fake.requests)
-		end)
 	end)
 end)

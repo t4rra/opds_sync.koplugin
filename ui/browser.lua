@@ -211,9 +211,6 @@ function OPDSBrowser:onMenuSelect(item)
 	return true
 end
 function OPDSBrowser:openCatalog(item)
-	if item.authentication then
-		return self:loadCatalog(item.authentication.url, { authentication = item.authentication }, function() end)
-	end
 	self:cancelCatalogLoad()
 	local generation, root = self._catalog_generation, #self.paths == 0
 	local context = mapperContext(self)

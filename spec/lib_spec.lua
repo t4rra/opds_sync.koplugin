@@ -64,24 +64,6 @@ describe("lib", function()
 		is_nil(H.apply(nil, { { name = "Host", value = "x" } })); local plain = { A = "1" }; eq(plain, H.apply(plain, nil))
 	end)
 
-	it("tls matches exact/wildcard names and SANs, refuses non-DNS certs and exposes CA options", function()
-		local T = fresh("lib.tls")
-		for _, case in ipairs({ { "example.com", "example.com", true }, { "Example.COM.", "example.com", true }, { "*.example.com", "a.example.com", true },
-			{ "*.example.com", "A.Example.com.", true }, { "*.example.com", "a.b.example.com", false }, { "*.example.com", "example.com", false },
-			{ "*.example.com", ".example.com", false }, { "*.example.com", "badexample.com", false }, { "f*.example.com", "foo.example.com", false },
-			{ "*.com", "example.com", false }, { "*.*.example.com", "a.b.example.com", false }, { "", "example.com", false }, { "example.com", "", false },
-			{ nil, "example.com", false }, { "example.com", nil, false } }) do
-			eq(case[3], T.matches(case[1], case[2]), tostring(case[1]) .. " vs " .. tostring(case[2]))
-		end
-		local cert = { extensions = function() return { [T.SAN_OID] = { dNSName = { "x.example", "*.example.com" } } } end }
-		is_true(T.certificateMatches(cert, "x.example")); is_true(T.certificateMatches(cert, "a.example.com"))
-		local ok, why = T.certificateMatches(cert, "evil.example.org"); is_false(ok); match("not valid for", why)
-		for _, case in ipairs({ { nil, "no certificate" }, { {}, "no certificate" }, { { extensions = function() error("boom") end }, "no DNS names" },
-			{ { extensions = function() return { [T.SAN_OID] = { dNSName = {} } } end }, "no DNS names" } }) do local valid, reason = T.certificateMatches(case[1], "x.example"); is_false(valid); match(case[2], reason) end
-		eq("2.5.29.17", T.SAN_OID); eq(60, T.TIMEOUT); assert.is_table(T.DEFAULT_OPTIONS)
-		local opts = T.options("/data/ca-bundle.crt"); eq("peer", opts.verify); eq("/data/ca-bundle.crt", opts.cafile); assert.is_function(opts.create)
-	end)
-
 	it("uri_template expands RFC 6570, lists variables and maps search templates", function()
 		local U = fresh("lib.uri_template")
 		for _, case in ipairs({ { "{var}", { var = "hello world" }, "hello%20world" }, { "/search{?query,author}", { query = "a b", author = "c/d" }, "/search?query=a%20b&author=c%2Fd" },
@@ -138,58 +120,5 @@ describe("lib", function()
 		local pattern = "^http://opds%-spec%.org/acquisition"
 		assert.is_truthy(URL.isAcquisitionLink({ rel = "http://opds-spec.org/acquisition/open-access" }, pattern))
 		assert.is_falsy(URL.isAcquisitionLink({ rel = "http://opds-spec.org/image" }, pattern)); assert.is_falsy(URL.isAcquisitionLink({}, pattern))
-	end)
-
-	local VALID = [[{ "id": "https://catalog.example/auth", "title": "Library", "description": "",
-		"authentication": [ {"type": "http://opds-spec.org/auth/basic", "labels": {"login": "Card", "password": "PIN"}},
-			{"type": "http://opds-spec.org/auth/oauth/password", "links": [{"rel": "authenticate", "href": "https://other.example/token"}]} ] }]]
-	local function auth_doc() return fresh("lib.auth_document", { rapidjson = rapidjson_shim() }) end
-
-	it("auth_document parses declared/identified documents and refuses malformed, oversize or malformed-flow bodies", function()
-		local D = auth_doc()
-		local doc, declared = D.parse(VALID, "Application/Opds-Authentication+Json; charset=utf-8")
-		is_true(declared); eq("Library", doc.title); eq("", doc.description); eq(2, #doc.flows)
-		same({ type = "http://opds-spec.org/auth/basic", login = "Card", password = "PIN" }, doc.flows[1])
-		eq("http://opds-spec.org/auth/oauth/password", doc.flows[2].type); is_nil(doc.flows[2].links); is_nil(doc.id)
-		doc, declared = D.parse(VALID, "application/json"); is_true(declared); eq("Library", doc.title)
-		local catalog, identified = D.parse('{"metadata":{"title":"Books"},"navigation":[]}', "application/opds+json"); is_nil(catalog); is_false(identified)
-		local page, page_identified = D.parse("<html></html>", "text/html"); is_nil(page); is_false(page_identified)
-		local bom, bom_identified = D.parse('\239\187\191{"id":"https://catalog.example/auth","title":"Library","authentication":[{"type":"http://opds-spec.org/auth/basic"}]}', "application/json")
-		is_true(bom_identified); eq("Library", bom.title)
-		local parsed, is_declared, err = D.parse("{bad", D.TYPE); is_nil(parsed); is_true(is_declared); match("Invalid OPDS", err)
-		parsed, is_declared, err = D.parse(string.rep(" ", D.MAX_BYTES + 1), D.TYPE); is_nil(parsed); is_true(is_declared); match("too large", err)
-		for _, body in ipairs({ '{"id":"https://catalog.example/auth","title":"Library","authentication":[{"type":"http://opds-spec.org/auth/basic"},42]}',
-			'{"id":"not-a-url","title":"Library","authentication":[{"type":"http://opds-spec.org/auth/basic"}]}',
-			'{"id":"https://catalog.example/auth","title":"   ","authentication":[{"type":"http://opds-spec.org/auth/basic"}]}',
-			'{"id":"https://catalog.example/auth","title":"Library","description":"bad\\u0001desc","authentication":[{"type":"http://opds-spec.org/auth/basic"}]}',
-			'{"id":"https://catalog.example/auth","title":"Library","authentication":[]}' }) do
-			local body_doc, body_declared, reason = D.parse(body, D.TYPE); is_nil(body_doc, body); is_true(body_declared, body); match("Invalid OPDS", reason)
-		end
-		local flows = {}; for i = 1, 17 do flows[i] = '{"type":"http://opds-spec.org/auth/basic"}' end
-		parsed, is_declared = D.parse('{"id":"https://catalog.example/auth","title":"Library","authentication":[' .. table.concat(flows, ",") .. "]}", D.TYPE)
-		is_nil(parsed); is_true(is_declared)
-		local nice = D.parse('{"id":"https://catalog.example/auth","title":"Library","authentication":[{"type":"http://opds-spec.org/auth/basic",'
-			.. '"labels":{"login":"   ","password":"' .. string.rep("x", 81) .. '"}}]}', D.TYPE)
-		assert.is_table(nice); is_nil(nice.flows[1].login); is_nil(nice.flows[1].password)
-	end)
-
-	it("auth_document describes flows and finds feed/header links safely", function()
-		local D = auth_doc()
-		local described = D.describe(D.parse(VALID, D.TYPE))
-		match("Library", described); match("Card", described); match("PIN", described); match("OAuth login is not supported", described)
-		match("not permission to send credentials", described); is_nil(described:find("other.example", 1, true))
-		local text = D.describe(D.parse('{"id":"https://catalog.example/auth","title":"Lib","description":"Details","authentication":['
-			.. '{"type":"http://opds-spec.org/auth/basic"},{"type":"http://opds-spec.org/auth/unsupported"}]}', D.TYPE))
-		match("Details", text); match("Username", text); match("Password", text); match("Unsupported authentication method: http://opds%-spec%.org/auth/unsupported", text)
-		local links = { { href = "/auth", rel = { D.REL }, type = D.TYPE } }
-		eq("/auth", D.feedLink({ links = links })); eq("/auth", D.feedLink({ feed = { links = links } }))
-		eq("/auth", D.feedLink({ feed = { link = { href = "/auth", rel = "alternate " .. D.REL, type = D.TYPE .. "; charset=utf-8" } } }))
-		is_nil(D.feedLink({ links = { { href = "/template", rel = D.REL, type = D.TYPE, templated = true },
-			{ href = "/other", rel = "alternate", type = D.TYPE }, { href = "/auth", rel = D.REL, type = "text/html" } } }))
-		eq("/ok", D.feedLink({ links = { { href = "/auth", rel = D.REL, type = "text/html" }, { href = "/ok", rel = D.REL, type = D.TYPE } } })); is_nil(D.feedLink({}))
-		local header = '<other>; title="semi; comma, \\"quoted\\""; rel=preload, </auth,a>; TYPE="application/opds-authentication+json"; REL="alternate http://opds-spec.org/auth/document"'
-		eq("/auth,a", D.headerLink(header)); eq("/auth", D.headerLink('</auth>; rel="http://opds-spec.org/auth/document"; type=application/opds-authentication+json'))
-		is_nil(D.headerLink('</auth>; rel="http://opds-spec.org/auth/document"; type="text/html"')); is_nil(D.headerLink('</auth>; rel="unrelated"; type="' .. D.TYPE .. '"'))
-		is_nil(D.headerLink('</auth>; rel="' .. D.REL .. '"; title="unterminated')); is_nil(D.headerLink(string.rep("x", 16385))); is_nil(D.headerLink(nil))
 	end)
 end)

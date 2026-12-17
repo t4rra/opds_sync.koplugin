@@ -1,8 +1,6 @@
 -- Loads a catalog feed in a cancellable background subprocess for the browser.
 local FeedFetch = require("feed.fetch")
 local Parser = require("feed.parser")
-local Http = require("net.http")
-local AuthDocument = require("lib.auth_document")
 local AtomMapper = require("feed.atom")
 local Opds2Mapper = require("feed.opds2")
 local logger = require("logger")
@@ -13,26 +11,11 @@ function Loader.prepare(url, context)
 	local state = FeedFetch.newRequestState(context.basic_auth_origin or false)
 	context.fetch_state = state
 	local ok, result = pcall(function()
-		if context.authentication then
-			local document, err = Http.fetchAuthDocument(url, context.authentication.source)
-			state.errors[#state.errors + 1] = {
-				text = document and AuthDocument.describe(document) or err,
-				authentication = document ~= nil,
-			}
-			return { items = {}, state = state }
-		end
 		local items, facets, search = FeedFetch.genItemTableFromURL(
 			url, context.username, context.password, context.debug_callback,
 			function(catalog, address)
 				local mapper = Parser.isOpds2(catalog) and Opds2Mapper or AtomMapper
-				local mapped, mapped_facets, mapped_search = mapper.map(catalog, address, context, context.debug_callback)
-				local auth = type(catalog) == "table" and catalog._opdssync_authentication
-				if auth then
-					mapped[#mapped + 1] = {
-						text = _("Authentication information"), url = auth.url, authentication = auth,
-					}
-				end
-				return mapped, mapped_facets, mapped_search
+				return mapper.map(catalog, address, context, context.debug_callback)
 			end,
 			state
 		)

@@ -1,6 +1,5 @@
 -- HTTP client: manual redirects with per-origin credential and header scoping.
 local logger = require("logger")
-local _ = require("gettext")
 local Headers = require("lib.headers")
 local Url = require("lib.url")
 local socket_url = require("socket.url")
@@ -8,7 +7,7 @@ local Http = {}
 
 local Errors = {}
 for name in ("UNSUPPORTED_PROTOCOL TIMEOUT NETWORK_ERROR AUTH_REQUIRED AUTH_FAILED "
-	.. "SERVER_ERROR INCOMPLETE_CONTENT INSECURE_REDIRECT HOST_NOT_ALLOWED TOO_LARGE"):gmatch("%S+") do
+	.. "SERVER_ERROR INCOMPLETE_CONTENT"):gmatch("%S+") do
 	Errors[name] = name
 end
 Http.Errors = Errors
@@ -16,7 +15,6 @@ Http.Errors = Errors
 local MAX_REDIRECTS = 5
 local DEFAULT_TIMEOUT = 10
 local MAX_TIME = 30
-local CA_FILE = "data/ca-bundle.crt"
 local REDIRECT_STATUSES = { [301] = true, [302] = true, [303] = true, [307] = true, [308] = true }
 local CREDENTIAL_HEADERS = { authorization = true, cookie = true, ["proxy-authorization"] = true }
 local STATUS_ERRORS = { [401] = "Authentication required (401)", [403] = "Authentication failed (403)" }
@@ -82,27 +80,15 @@ function Http.request(request, options)
 		info.url = url
 		local origin = Headers.originKey(url)
 		if not origin then return nil, Errors.UNSUPPORTED_PROTOCOL, nil, nil, info end
-		if options.https_only and not isHttps(origin) then
-			return nil, info.redirects > 0 and Errors.INSECURE_REDIRECT or Errors.UNSUPPORTED_PROTOCOL, nil, nil, info
-		end
-		if options.allow_host then
-			local parsed = socket_url.parse(url)
-			local host = parsed and parsed.host
-			if not host or not options.allow_host(host:lower()) then return nil, Errors.HOST_NOT_ALLOWED, nil, nil, info end
-		end
 		local sink, chunks, sink_error
 		if options.sink then
 			sink, sink_error = options.sink()
 		else
 			chunks = {}
-			local base_sink = options.total_timeout
-				and require("socketutil").table_sink(chunks)
-				or require("ltn12").sink.table(chunks)
-			local size = 0
-			sink = function(chunk, err)
-				size = size + (chunk and #chunk or 0)
-				if options.max_bytes and size > options.max_bytes then return nil, Errors.TOO_LARGE end
-				return base_sink(chunk, err)
+			if options.total_timeout then
+				sink = require("socketutil").table_sink(chunks)
+			else
+				sink = require("ltn12").sink.table(chunks)
 			end
 		end
 		if not sink then return nil, sink_error, nil, nil, info end
@@ -113,7 +99,7 @@ function Http.request(request, options)
 				headers[name] = value
 			end
 		end
-		if options.custom_headers ~= false then headers = Headers.apply(headers, Http.customHeadersFor(url)) end
+		headers = Headers.apply(headers, Http.customHeadersFor(url))
 		local hop = {}
 		for key, value in pairs(request) do
 			hop[key] = value
@@ -133,7 +119,7 @@ function Http.request(request, options)
 			if location ~= "" then
 				target = Url.buildAbsolute(url, location:gsub(" ", "%%20"))
 				local target_origin = Headers.originKey(target)
-				if not target_origin or (isHttps(origin) and not isHttps(target_origin) and not options.https_only) then
+				if not target_origin or (isHttps(origin) and not isHttps(target_origin)) then
 					target = nil
 				end
 			end
@@ -179,43 +165,6 @@ function Http.fetch(url, timeout, maxtime, username, password, basic_auth_origin
 	local expected = headers["content-length"]
 	if expected and #content ~= tonumber(expected) then return false, "Incomplete content received" end
 	return true, content
-end
-
-function Http.fetchAuthDocument(address, source)
-	local Document = require("lib.auth_document")
-	local Tls = require("lib.tls")
-	local parsed = type(address) == "string" and socket_url.parse(address)
-	local source_origin = Headers.originKey(source)
-	if not parsed or parsed.scheme ~= "https" or parsed.userinfo
-		or address:find("[%z\1-\32\127]") or address:find("\\", 1, true)
-		or not source_origin or Headers.originKey(address) ~= source_origin then
-		logger.warn("OPDS: refusing unscoped authentication discovery")
-		return nil, _("The authentication document must use HTTPS on the catalog's own server. No request was sent.")
-	end
-	if require("libs/libkoreader-lfs").attributes(CA_FILE, "mode") ~= "file" then
-		logger.warn("OPDS: authentication discovery has no CA bundle")
-		return nil, _("The certificate trust bundle is unavailable. Authentication discovery was not attempted.")
-	end
-	local socketutil = require("socketutil")
-	local request = Tls.options(CA_FILE)
-	request.url, request.method = address, "GET"
-	request.headers = { Accept = Document.TYPE, ["Accept-Encoding"] = "identity" }
-	socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
-	local ok, code, headers, __, info = Http.request(request, {
-		https_only = true, basic_auth_origin = false, custom_headers = false,
-		max_redirects = 0, max_bytes = Document.MAX_BYTES, total_timeout = true,
-	})
-	socketutil:reset_timeout()
-	if not ok or code ~= 200 or not headers then
-		logger.warn("OPDS: authentication discovery request failed")
-		return nil, _("Could not securely load the authentication document. Check its address and certificate.")
-	end
-	local document, recognized, err = Document.parse(info.body, headers["content-type"])
-	if not recognized or not document then
-		logger.warn("OPDS: invalid authentication discovery response")
-		return nil, err or _("The linked resource is not an OPDS authentication document.")
-	end
-	return document
 end
 
 return Http

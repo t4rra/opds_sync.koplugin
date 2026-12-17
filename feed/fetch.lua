@@ -3,7 +3,6 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 local Parser = require("feed.parser")
 local Http = require("net.http")
-local AuthDocument = require("lib.auth_document")
 local RequestHeaders = require("lib.headers")
 local Url = require("lib.url")
 local File = require("lib.file")
@@ -25,10 +24,6 @@ end
 local function reportError(message, state)
 	if state then
 		state.errors[#state.errors + 1] = message
-	elseif message.authentication then
-		require("ui/uimanager"):show(require("ui/widget/textviewer"):new {
-			title = _("Authentication information"), text = message.text,
-		})
 	else
 		require("ui/uimanager"):show(require("ui/widget/infomessage"):new(message))
 	end
@@ -88,23 +83,6 @@ function FeedFetch.fetchFeed(item_url, headers_only, username, password, cached,
 	socketutil:reset_timeout()
 	if headers_only then return headers end
 	if cached and code == 304 then return cached.xml, headers, cached.response_url end
-	if code == 200 or code == 401 then
-		local document, recognized, err = AuthDocument.parse(info.body, headers and headers["content-type"])
-		if not recognized and code == 401 then
-			local link = AuthDocument.headerLink(headers and headers.link)
-			if link then
-				recognized = true
-				document, err = Http.fetchAuthDocument(Url.buildAbsolute(info.url, link), info.url)
-			end
-		end
-		if recognized then
-			logger.info("OPDS: authentication discovery response")
-			reportError({
-				text = document and AuthDocument.describe(document) or err, authentication = document ~= nil,
-			}, state)
-			return nil, nil, nil, true
-		end
-	end
 	if code == 200 then return info.body ~= "" and info.body, headers, info.url end
 	local text, icon
 	if headers and headers.location and code == 301 then
@@ -143,25 +121,23 @@ function FeedFetch.parseFeed(item_url, username, password, debug_callback, state
 	if basic_auth_origin == nil and state then basic_auth_origin = state.basic_auth_origin end
 	local key = "opds|catalog|" .. Http.cacheKey(item_url, username, password, basic_auth_origin)
 	local cached = cache[key]
-	local feed, headers, response_url, authentication = FeedFetch.fetchFeed(
+	local feed, headers, response_url = FeedFetch.fetchFeed(
 		item_url, false, username, password, cached, state, basic_auth_origin
 	)
 	local content_type = headers and headers["content-type"]
-	local authentication_link = AuthDocument.headerLink(headers and headers.link)
 	if feed and cached and feed == cached.xml then
 		content_type = cached.content_type or content_type
-		authentication_link = authentication_link or cached.authentication_link
 		if debug_callback then debug_callback("Cache hit for", item_url) end
 	elseif feed and headers and (headers["etag"] or headers["last-modified"]) then
 		local entry = {
 			xml = feed, etag = headers["etag"], last_modified = headers["last-modified"],
-			content_type = content_type, authentication_link = authentication_link,
+			content_type = content_type,
 			response_url = response_url ~= item_url and response_url or nil,
 		}
 		cacheInsert(key, entry)
 		if state then state.cache[key] = entry end
 	end
-	if not feed then return nil, authentication end
+	if not feed then return nil end
 	if FeedFetch.isWebPage(feed) then
 		logger.dbg("OPDS: a web page came back instead of a catalog:", item_url, content_type)
 		reportError({
@@ -173,11 +149,6 @@ function FeedFetch.parseFeed(item_url, username, password, debug_callback, state
 		return nil
 	end
 	local parsed = Parser.parse(feed, content_type)
-	local base = response_url or item_url
-	authentication_link = authentication_link or AuthDocument.feedLink(parsed)
-	if authentication_link then
-		parsed._opdssync_authentication = { url = Url.buildAbsolute(base, authentication_link), source = base }
-	end
 	return parsed
 end
 
@@ -208,10 +179,10 @@ function FeedFetch.genItemTableFromURL(
 	item_url, username, password, debug_callback, catalog_parser, state, basic_auth_origin
 )
 	local BD = require("ui/bidi")
-	local ok, catalog, authentication = pcall(
+	local ok, catalog = pcall(
 		FeedFetch.parseFeed, item_url, username, password, debug_callback, state, basic_auth_origin
 	)
-	if ok and (catalog or authentication) then return catalog_parser(catalog, item_url) end
+	if ok and catalog then return catalog_parser(catalog, item_url) end
 	logger.info("Cannot get catalog info from", item_url, ok and "Failed to fetch or parse feed" or tostring(catalog))
 	if not ok then catalog = nil end
 	reportError({ text = T(_("Cannot get catalog info from %1"), item_url and BD.url(item_url) or "nil") }, state)

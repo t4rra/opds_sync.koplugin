@@ -37,7 +37,7 @@ local function mapperContext(browser)
 end
 local function setRootCatalog(browser, root)
 	browser.root_catalog_title = root.text
-	for __, key in ipairs({ "url", "username", "password" }) do browser["root_catalog_" .. key] = root[key] end
+	for __, key in ipairs({ "url", "username", "password", "collection" }) do browser["root_catalog_" .. key] = root[key] end
 end
 local function showKeyboard(dialog)
 	UIManager:show(dialog)
@@ -67,6 +67,7 @@ local OPDSBrowser = OPDSCoverMenu:extend {
 	title_shrink_font_to_fit = true, catalog_type = CATALOG_TYPE, acquisition_rel = ACQUISITION_REL,
 	borrow_rel = BORROW_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
 	thumbnail_rel = THUMBNAIL_REL, root_catalog_title = nil, root_catalog_username = nil, root_catalog_password = nil,
+	root_catalog_collection = nil,
 }
 function OPDSBrowser:init()
 	self:cancelCatalogLoad()

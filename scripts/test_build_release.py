@@ -25,6 +25,8 @@ EXPECTED_SHIPPED = (
     "catalog.lua",
     "downloads.lua",
     "mirror.lua",
+    "tracking.lua",
+    "collections.lua",
     "sync.lua",
     "covers.lua",
     "cover_loader.lua",

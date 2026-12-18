@@ -8,8 +8,9 @@ KOReader plugin for browsing and syncing from OPDS servers.
 | --- | --- |
 | **Catalogs** | OPDS 1/2.0 catalogs with covers & metadata. |
 | **Downloads** | Manual single-book downloads with progress and folder/filename options. |
-| **Sync** | Downloads new books from a catalog automatically. |
-| **Mirror sync** | (Optional) books removed from catalog are removed from device. |
+| **Sync** | Downloads new books from a catalog automatically; per-catalog tracking (shared with mirror sync) lives in a manifest in the sync folder. |
+| **Mirror sync** | (Optional) books removed from catalog are removed from device, unless another catalog or collection still uses the file. |
+| **Collections** | (Optional) per-catalog **Create collection** toggle adds downloaded and synced books to a KOReader collection named after the catalog. |
 | **Metadata** | Saves missing catalog metadata in KOReader for downloaded books. |
 | **Auth** | Username/password and custom HTTP headers. |
 | **Search tab** | OPDS Sync appears in KOReader's search tab with a catalog shortcut. |
@@ -22,15 +23,14 @@ Alternatively, download `opds_sync.koplugin.zip` from the [releases page](https:
 
 ## Usage
 
-1. Open **OPDS Sync** from the 
-
-
-
 Open **OPDS Sync** from KOReader's search tab or a configured gesture. Pick a
 catalog, browse folders and books, and tap a book for details and download options.
 Long-press a catalog to edit, delete, Sync or Re-sync all. An existing catalog can be
 given custom `Name: value` headers in its edit dialog. Tick **Mirror sync** in the edit
-dialog to remove locally synced files that disappear from the catalog.
+dialog to remove locally synced files that disappear from the catalog. New and edited
+catalogs can also tick **Create collection** to lazily create or reuse a KOReader
+collection named after the catalog: existing tracked books are added on the next sync,
+and manual downloads are added too while the toggle is on.
 
 Settings live in `<KOReader data dir>/settings/opdssync.lua`. Covers and temporary
 download progress files are stored under the KOReader data directory.

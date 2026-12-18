@@ -112,6 +112,16 @@ describe("feed", function()
 		servers = { { title = "A", url = "http://a.example/opds" }, { title = "B", url = "http://b.example/opds" }, { title = "C", url = "http://c.example/opds" } }
 		menu = numbered(Catalog.rootItems(servers)); same(menu, Catalog.delete(servers, menu, menu[3])); same({ "A", "B", "A", "B" }, { servers[1].title, servers[2].title, menu[1].text, menu[2].text }); is_nil(menu[3])
 		local first = { title = "Same", url = "http://same.example/opds" }; Catalog.updateField(first, "sync", true); is_true(first.sync)
+		servers = {}; menu = numbered(Catalog.rootItems(servers))
+		Catalog.edit(servers, menu, fields({ [8] = true }))
+		is_true(servers[1].collection); is_true(menu[1].collection)
+		menu[1].idx = 1
+		is_true(Catalog.buildRootEntry({ title = "T", url = "http://t.opds", collection = true }).collection)
+		is_nil(Catalog.buildRootEntry({ title = "Bare", url = "http://b.opds" }).collection)
+		Catalog.edit(servers, menu, fields({ [8] = false }), menu[1])
+		is_nil(servers[1].collection); is_nil(menu[1].collection)
+		Catalog.edit(servers, menu, fields(), menu[1])
+		is_nil(servers[1].collection)
 	end)
 
 	it("catalog adding a subcatalog without refresh leaves the current item table untouched", function()

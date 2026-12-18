@@ -58,7 +58,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 	}
 	if item then fields[1].text, fields[2].text, fields[3].text, fields[4].text = item.text, item.url, item.username, item.password end
 	local headers = RequestHeaders.copy(item and item.headers) or {}
-	local dialog, sync_catalog, mirror_sync
+	local dialog, sync_catalog, mirror_sync, collection_catalog
 	local function headersButtonText() return #headers == 0 and _("Headers") or T(_("Headers (%1)"), #headers) end
 	local function editHeaders()
 		local headers_dialog
@@ -98,7 +98,7 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 			return
 		end
 		new_fields[2] = validated_url_or_error
-		new_fields[5], new_fields[6], new_fields[7] = sync_catalog.checked or nil, headers, mirror_sync.checked or nil
+		new_fields[5], new_fields[6], new_fields[7], new_fields[8] = sync_catalog.checked or nil, headers, mirror_sync.checked or nil, collection_catalog.checked or nil
 		browser:editCatalogFromInput(new_fields, item)
 		UIManager:close(dialog)
 	end
@@ -119,10 +119,11 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 		end
 	end)
 	mirror_sync = checkButton(_("Mirror sync"), item and item.mirror == true)
+	collection_catalog = checkButton(_("Create collection"), item and item.collection == true)
 	if not (item and item.sync) then
 		mirror_sync:disable()
 	end
-	for __, widget in ipairs({ sync_catalog, mirror_sync }) do dialog:addWidget(widget) end
+	for __, widget in ipairs({ sync_catalog, mirror_sync, collection_catalog }) do dialog:addWidget(widget) end
 	return dialog
 end
 local function confirmInputDialog(title, opts, confirm_text, onConfirm)

@@ -12,6 +12,8 @@ local N_ = _.ngettext
 local T = require("ffi/util").template
 local Downloads = require("downloads")
 local Mirror = require("mirror")
+local Tracking = require("tracking")
+local Collections = require("collections")
 local Entry = require("feed.entry")
 local Sync = {}
 
@@ -22,6 +24,17 @@ local function showInfo(text) UIManager:show(InfoMessage:new { text = text }) en
 local function setSetting(browser, key, value)
 	browser.settings[key] = value
 	markDirty(browser)
+end
+
+local function trackedBySameCollection(manifest, sync_dir, server, path, servers)
+	for _, other in ipairs(servers or {}) do
+		if other ~= server and other.url ~= server.url and other.collection and other.title == server.title then
+			for _, tracked in ipairs(Tracking.files(manifest, sync_dir, other.url)) do
+				if tracked == path then return true end
+			end
+		end
+	end
+	return false
 end
 
 function Sync.showSyncDirChooser(browser)
@@ -57,14 +70,15 @@ function Sync.checkAndStartSync(browser, server_idx)
 		end
 	end
 	browser.sync, browser.mirror_results, browser.sync_report = true, {}, nil
+	browser.sync_server_list = {}
 	local info = InfoMessage:new { text = _("Synchronizing lists…") }
 	UIManager:show(info)
 	UIManager:forceRePaint()
+	Sync.pruneTracking(browser)
 	local ok, err = pcall(function()
 		for _, server in ipairs(servers_to_sync) do Sync.fillPendingSyncs(browser, server) end
 	end)
 	Sync.prunePendingSyncs(browser)
-	Sync.pruneMirrorManifests(browser)
 	UIManager:close(info)
 	browser.sync = false
 	if not ok then
@@ -75,17 +89,17 @@ function Sync.checkAndStartSync(browser, server_idx)
 	if #browser.pending_syncs > 0 then
 		Trapper:wrap(function() Sync.downloadPendingSyncs(browser) end)
 	else
+		local done_ok, done_err = pcall(Sync.finalizeCollections, browser)
+		if not done_ok then logger.err("OPDS Sync: could not update collections:", done_err) end
 		Sync.showSyncSummary(browser)
 	end
 end
 
-local function queuePending(browser, file, url, source, entry, metadata_source, identity)
-	local item = {
+local function queuePending(browser, file, url, source, entry, metadata_source)
+	browser.pending_syncs[#browser.pending_syncs + 1] = {
 		file = file, url = url, username = browser.root_catalog_username, password = browser.root_catalog_password,
 		catalog = source.url, info = Entry.getDescription(metadata_source), metadata = Entry.getMetadata(metadata_source),
 	}
-	if identity then item.mirror, item.mirror_identity = true, identity end
-	browser.pending_syncs[#browser.pending_syncs + 1] = item
 end
 
 function Sync.fillPendingSyncs(browser, server)
@@ -98,6 +112,7 @@ function Sync.fillPendingSyncs(browser, server)
 		Sync.fillMirrorPendingSyncs(browser, server)
 		return
 	end
+	local tracked = {}
 	local new_last_download = nil
 	for i, entry in ipairs(Sync.getSyncDownloadList(browser) or {}) do
 		local item = entry
@@ -111,8 +126,17 @@ function Sync.fillPendingSyncs(browser, server)
 			if filetype then
 				local file = browser:getLocalDownloadPath(browser:getFileName(entry), filetype)
 				queuePending(browser, file, link.href, server, entry, item)
+				tracked[#tracked + 1] = { identity = Tracking.identity(item, Tracking.firstAcquisition(item) or link) or file, file = file }
 				break
 			end
+		end
+	end
+	local sync_dir = browser.settings and browser.settings.sync_dir
+	if sync_dir and #tracked > 0 then
+		local manifest = Tracking.load(sync_dir)
+		local changed = Tracking.track(manifest, sync_dir, server.url, tracked)
+		if changed > 0 and not Tracking.save(sync_dir, manifest) then
+			logger.warn("OPDS Sync: could not save tracking manifest")
 		end
 	end
 	if new_last_download then
@@ -123,28 +147,62 @@ end
 
 function Sync.fillMirrorPendingSyncs(browser, server)
 	local sync_dir = browser.settings.sync_dir
-	local manifest = Mirror.load(sync_dir)
 	browser.mirror_results = browser.mirror_results or {}
 	local desired_map, order, complete = Mirror.enumerate(browser, server.url)
-	local full, desired = {}, {}
+	local full, desired, desired_paths = {}, {}, {}
 	for _, identity in ipairs(order) do
 		local d = desired_map[identity]
 		local filetype = Downloads.getFiletype(d.link)
 		if filetype then
 			local target = browser:getLocalDownloadPath(browser:getFileName(d.entry), filetype)
-			full[identity], desired[identity] = { entry = d.entry, link = d.link, file = target }, true
+			full[identity] = { entry = d.entry, link = d.link, file = target }
+			desired[identity] = true
+			desired_paths[Tracking.resolve(sync_dir, target) or target] = true
 		end
 	end
-	local result = complete and Mirror.reconcile(sync_dir, manifest, server.url, desired)
-		or { deleted = {}, failed = {}, skipped = "incomplete" }
-	if complete then Mirror.save(sync_dir, manifest) end
+	local manifest = Tracking.load(sync_dir)
+	local catalog = manifest.catalogs and manifest.catalogs[server.url]
+	if complete and server.collection and type(catalog) == "table"
+		and (next(desired) ~= nil or next(catalog) == nil) then
+		local collection_removals = {}
+		for id, tracked in pairs(catalog) do
+			if not desired[id] then
+				local path = Tracking.resolve(sync_dir, type(tracked) == "table" and tracked.file or nil)
+				if path and not trackedBySameCollection(manifest, sync_dir, server, path, browser.servers) then
+					collection_removals[#collection_removals + 1] = path
+				end
+			end
+		end
+		if #collection_removals > 0 then Collections.removeFiles(server.title, collection_removals) end
+	end
+	local function keepFile(path)
+		return desired_paths[path] == true
+			or Tracking.isTrackedByOther(manifest, sync_dir, server.url, path)
+			or Collections.inOtherCollection(path, server.collection and server.title or nil)
+	end
+	local result = complete and Mirror.reconcile(sync_dir, manifest, server.url, desired, keepFile)
+		or { deleted = {}, detached = {}, failed = {}, skipped = "incomplete" }
+	local tracked = {}
 	for _, identity in ipairs(order) do
 		local d = full[identity]
-		if d and not lfs.attributes(d.file, "mode") then
-			queuePending(browser, d.file, d.link.href, server, d.entry, d.entry, identity)
+		if d then tracked[#tracked + 1] = { identity = identity, file = d.file } end
+	end
+	local changed = Tracking.track(manifest, sync_dir, server.url, tracked)
+	if (complete or changed > 0) and not Tracking.save(sync_dir, manifest) then
+		logger.warn("OPDS Sync: could not save tracking manifest")
+	end
+	for _, identity in ipairs(order) do
+		local d = full[identity]
+		if d then
+			local attr = lfs.attributes(d.file)
+			local exists = attr and attr.mode == "file" and attr.size > 0
+			if not exists then queuePending(browser, d.file, d.link.href, server, d.entry, d.entry) end
 		end
 	end
-	browser.mirror_results[server.url] = { deleted = result.deleted or {}, failed = result.failed or {}, skipped = result.skipped }
+	browser.mirror_results[server.url] = {
+		deleted = result.deleted or {}, detached = result.detached or {},
+		failed = result.failed or {}, skipped = result.skipped,
+	}
 end
 
 local function isOpdsEntry(entry)
@@ -182,14 +240,9 @@ function Sync.getSyncDownloadList(browser, url_arg)
 end
 
 function Sync.downloadPendingSyncs(browser)
-	local dl_list = browser.pending_syncs
-	local before = {}
-	for _, item in ipairs(dl_list) do before[item] = true end
-	Downloads.downloadPendingSyncs(browser, dl_list)
-	local skipped_duplicates = {}
-	for _, item in ipairs(browser.sync_report and browser.sync_report.duplicates or {}) do skipped_duplicates[item.file] = true end
-	local ok, err = pcall(Sync.trackMirrorDownloads, browser, dl_list, before, skipped_duplicates)
-	if not ok then logger.err("OPDS Sync: could not update the mirror manifest:", err) end
+	Downloads.downloadPendingSyncs(browser, browser.pending_syncs)
+	local ok, err = pcall(Sync.finalizeCollections, browser)
+	if not ok then logger.err("OPDS Sync: could not update collections:", err) end
 	Sync.showSyncSummary(browser)
 end
 
@@ -218,41 +271,36 @@ function Sync.prunePendingSyncs(browser)
 	end
 end
 
--- Forget mirror manifests of catalogs no longer set to mirror; the books stay on disk.
-function Sync.pruneMirrorManifests(browser)
+-- Forget tracking for catalogs no longer configured; the books stay on disk.
+function Sync.pruneTracking(browser)
 	local sync_dir = browser.settings and browser.settings.sync_dir
-	if not sync_dir then return end
-	local mirror_catalogs = {}
-	for _, server in ipairs(browser.servers or {}) do
-		if server.mirror then mirror_catalogs[server.url] = true end
-	end
-	local manifest = Mirror.load(sync_dir)
-	if type(manifest) ~= "table" or type(manifest.catalogs) ~= "table" then return end
-	local pruned = {}
-	for catalog_url in pairs(manifest.catalogs) do if not mirror_catalogs[catalog_url] then pruned[#pruned + 1] = catalog_url end end
-	if #pruned == 0 then return end
-	logger.info("OPDS Sync: forgetting mirror manifest for", table.concat(pruned, ", "))
-	for _, catalog_url in ipairs(pruned) do manifest.catalogs[catalog_url] = nil end
-	Mirror.save(sync_dir, manifest)
-end
-
--- Adopt mirror items that left the queue (downloaded) into the manifest.
-function Sync.trackMirrorDownloads(browser, dl_list, before, skipped_duplicates)
-	local sync_dir = browser.settings and browser.settings.sync_dir
-	if not sync_dir then return end
-	local still = {}
-	for _, item in ipairs(dl_list) do still[item] = true end
-	local by_catalog = {}
-	for item in pairs(before) do
-		if item.mirror and not still[item] and not (skipped_duplicates and skipped_duplicates[item.file]) then
-			by_catalog[item.catalog] = by_catalog[item.catalog] or {}
-			table.insert(by_catalog[item.catalog], item)
+	if not sync_dir or lfs.attributes(sync_dir, "mode") ~= "directory" then return end
+	local active_urls = {}
+	for _, server in ipairs(browser.servers or {}) do active_urls[server.url] = true end
+	local manifest = Tracking.load(sync_dir)
+	local removed = Tracking.prune(manifest, active_urls)
+	if #removed > 0 then
+		logger.info("OPDS Sync: forgetting tracking for", table.concat(removed, ", "))
+		if not Tracking.save(sync_dir, manifest) then
+			logger.warn("OPDS Sync: could not save tracking manifest")
 		end
 	end
-	if next(by_catalog) == nil then return end
-	local manifest = Mirror.load(sync_dir)
-	for catalog_url, items in pairs(by_catalog) do Mirror.trackDownloads(manifest, sync_dir, catalog_url, items) end
-	Mirror.save(sync_dir, manifest)
+end
+
+function Sync.finalizeCollections(browser)
+	local sync_dir = browser.settings and browser.settings.sync_dir
+	if not sync_dir or lfs.attributes(sync_dir, "mode") ~= "directory" then return end
+	local manifest = Tracking.load(sync_dir)
+	for _, server in ipairs(browser.servers or {}) do
+		if server.collection then
+			local files = {}
+			for _, path in ipairs(Tracking.files(manifest, sync_dir, server.url)) do
+				local attr = lfs.attributes(path)
+				if attr and attr.mode == "file" and attr.size > 0 then files[#files + 1] = path end
+			end
+			if #files > 0 then Collections.addFiles(server.title, files) end
+		end
+	end
 end
 
 -- End-of-sync dialog: counts plus duplicate choices (Do nothing / Overwrite / Download copies).
@@ -271,10 +319,11 @@ function Sync.showSyncSummary(browser, sync_error)
 		add(T(N_("%1: %2 book", "%1: %2 books", count), title, count))
 	end
 	section(_("Added"), report and report.downloaded or 0)
-	local removed, undeletable, skipped = 0, 0, {}
+	local removed, detached, undeletable, skipped = 0, 0, 0, {}
 	for _, result in pairs(results or {}) do
 		if type(result) == "table" then
-			removed = removed + #(result.deleted or {})
+			removed = removed + #(result.deleted or {}) + #(result.detached or {})
+			detached = detached + #(result.detached or {})
 			undeletable = undeletable + #(result.failed or {})
 			if result.skipped then skipped[result.skipped] = true end
 		end
@@ -283,6 +332,9 @@ function Sync.showSyncSummary(browser, sync_error)
 	section(_("Not downloaded"), report and report.failed and #report.failed or 0)
 	local duplicates = report and report.duplicates or {}
 	section(_("Already on the device"), #duplicates)
+	if detached > 0 then
+		add(T(N_("Mirror sync: %1 book kept for another catalog or collection.", "Mirror sync: %1 books kept for another catalog or collection.", detached), detached))
+	end
 	if skipped.incomplete then add(_("Mirror sync: the catalog feed could not be fully read.")) end
 	if skipped.empty then add(_("Mirror sync: the catalog feed is empty.")) end
 	if undeletable > 0 then add(T(_("Mirror sync: %1 file(s) could not be deleted."), undeletable)) end

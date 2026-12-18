@@ -10,6 +10,7 @@ function Catalog.buildRootEntry(server)
 		text = server.title, mandatory = icons, url = server.url,
 		username = server.username, password = server.password,
 		headers = server.headers, sync = server.sync, mirror = server.mirror,
+		collection = server.collection,
 	}
 end
 
@@ -31,6 +32,7 @@ function Catalog.edit(servers, item_table, fields, item, no_refresh)
 		sync = fields[5],
 		headers = headers and #headers > 0 and headers or nil,
 		mirror = fields[7] == true or nil,
+		collection = fields[8] == true or nil,
 	}
 	local index = item and item.idx or #servers + 1
 	if item then

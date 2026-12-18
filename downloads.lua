@@ -143,9 +143,9 @@ end
 function Downloads.localPath(browser, filename, filetype)
 	local download_dir = Downloads.currentDir(browser)
 	filename = filename .. "." .. filetype:lower()
-	filename = File.sanitize(filename, download_dir)
+	filename = util.getSafeFilename(filename, download_dir)
 	filename = (download_dir ~= "/" and download_dir or "") .. "/" .. filename
-	return File.fixUtf8(filename, "_")
+	return util.fixUtf8(filename, "_")
 end
 
 local SAVED_PROP_KEYS = { "title", "authors", "series", "series_index", "language", "description" }

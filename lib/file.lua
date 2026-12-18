@@ -1,5 +1,4 @@
--- File helpers for book filenames.
-local util = require("util")
+-- MIME type to book file extension mapping.
 local File = {}
 
 local MIME_EXTENSIONS = {
@@ -20,14 +19,6 @@ function File.mimeExtension(mimetype, registry)
 	end
 	local extension = MIME_EXTENSIONS[base]
 	if extension and registry:hasProvider("dummy." .. extension) then return extension end
-end
-
-function File.sanitize(filename, directory)
-	return util.getSafeFilename(filename, directory)
-end
-
-function File.fixUtf8(filename, replacement)
-	return util.fixUtf8(filename, replacement or "_")
 end
 
 return File

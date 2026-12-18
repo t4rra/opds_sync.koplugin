@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-First release of OPDS Sync v2. Massive codebase/doc cleanup, and removing features 
+OPDS Sync v2. Big codebase/doc cleanup + removing unnecessary features.
 
 ### Changed
 
-- Renamed the plugin and repository from OPDS Plus to OPDS Sync.
+- Renamed the plugin/repo from OPDS Sync.
 - Parallel/round-robin downloading system to increase download speed.
 	- Improved download progress indicator to reflect parallel downloads.
 - Massive codebase + test suite + docs reduction.
@@ -19,11 +19,11 @@ First release of OPDS Sync v2. Massive codebase/doc cleanup, and removing featur
 ### Removed
 
 - Removed page streaming, in-app updates, authentication document discovery, search and facets, default catalogs, appearance settings and the manual download queue.
-- Removed sync size, file type and server filename options; top-level Sync and per-catalog Sync, Re-sync all and Mirror Sync remain.
+- Removed sync size, file type and server filename options
 
 ### Fixed
 
-- Live indicator on Android systems now update as normal.
+- Live indicator on Android systems now update as expected.
 
 ## [1.7.0-t4rra.1] - 2026-11-14
 

@@ -1,34 +1,35 @@
 # OPDS Sync
 
-KOReader plugin for browsing and syncing from OPDS servers.
+KOReader plugin for browsing and syncing from OPDS servers. 
 
 ## Features
 
 | Feature | Details |
 | --- | --- |
-| **Catalogs** | OPDS 1/Atom and OPDS 2.0 catalogs with covers, metadata and pagination. |
-| **Cover & Metadata** | Fixed list layout displaying covers and book metadata. |
+| **Catalogs** | OPDS 1/2.0 catalogs with covers & metadata. |
 | **Downloads** | Manual single-book downloads with progress and folder/filename options. |
-| **Sync** | Top-level Sync (enabled catalogs) plus per-catalog Sync and Re-sync all. |
-| **Mirror sync** | Optional sync mode where books removed from catalog are removed from device. |
+| **Sync** | Downloads new books from a catalog automatically. |
+| **Mirror sync** | (Optional) books removed from catalog are removed from device. |
 | **Metadata** | Saves missing catalog metadata in KOReader for downloaded books. |
-| **Auth** | Per-catalog username/password and custom HTTP headers (for example Cloudflare Access). OAuth is not supported. |
+| **Auth** | Username/password and custom HTTP headers. |
 | **Search tab** | OPDS Sync appears in KOReader's search tab with a catalog shortcut. |
 
 ## Install
 
-Download `opds_sync.koplugin.zip` from the
-[releases page](https://github.com/t4rra/opds_sync.koplugin/releases) and extract it into
-KOReader's plugin directory (`koreader/plugins/` on Kindle, Kobo and PocketBook;
-`~/.config/koreader/plugins/` on Linux, or the platform equivalent). The zip contains one
-`opds_sync.koplugin` folder; keep the folder name and restart KOReader.
+I recommend using the [storefront plugin](https://github.com/ultimatejimmy/storefront.koplugin) to automatically update this plugin.
+
+Alternatively, download `opds_sync.koplugin.zip` from the [releases page](https://github.com/t4rra/opds_sync.koplugin/releases) and extract it into KOReader's plugin directory (`koreader/plugins/` on Kindle, Kobo and PocketBook; `~/.config/koreader/plugins/` on Linux, or the platform equivalent). 
 
 ## Usage
 
-Open **OPDS Sync Catalog** from KOReader's search tab or a configured gesture. Pick a
+1. Open **OPDS Sync** from the 
+
+
+
+Open **OPDS Sync** from KOReader's search tab or a configured gesture. Pick a
 catalog, browse folders and books, and tap a book for details and download options.
 Long-press a catalog to edit, delete, Sync or Re-sync all. An existing catalog can be
-given custom `Name: value` headers in its edit dialog. Tick **Mirror Sync** in the edit
+given custom `Name: value` headers in its edit dialog. Tick **Mirror sync** in the edit
 dialog to remove locally synced files that disappear from the catalog.
 
 Settings live in `<KOReader data dir>/settings/opdssync.lua`. Covers and temporary

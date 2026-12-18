@@ -118,8 +118,10 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 			mirror_sync:disable()
 		end
 	end)
-	mirror_sync = checkButton(_("Mirror Sync"), item and item.mirror == true)
-	mirror_sync.enabled = item and item.sync and true or false
+	mirror_sync = checkButton(_("Mirror sync"), item and item.mirror == true)
+	if not (item and item.sync) then
+		mirror_sync:disable()
+	end
 	for __, widget in ipairs({ sync_catalog, mirror_sync }) do dialog:addWidget(widget) end
 	return dialog
 end

@@ -6,38 +6,28 @@ local NetworkMgr = require("ui/network/manager")
 local OPDSBrowser = require("ui.browser")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local LuaSettings = require("luasettings")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
+local UIUtils = require("ui.utils")
 local Covers = require("covers")
-local Settings = require("settings")
-local SettingsMenu = require("ui.settings_menu")
 
 local OPDS = WidgetContainer:extend {
 	name = "opdssync",
 	opds_settings_file = DataStorage:getSettingsDir() .. "/opdssync.lua",
 }
 
-local function copyTable(value)
-	local result = {}
-	for key, item in pairs(value) do
-		result[key] = type(item) == "table" and copyTable(item) or item
-	end
-	return result
-end
-
 function OPDS:init()
-	local manager = Settings:new(self.opds_settings_file)
-	self.settings_manager, self.opds_settings, self.settings = manager, manager.storage, manager.data
-	manager:initializeDefaults()
-	self.updated = manager.is_first_run or nil
+	local storage = LuaSettings:open(self.opds_settings_file)
+	storage.data = storage.data or {}
+	self.opds_settings, self.settings = storage, storage.data
+	self.updated = next(storage.data) == nil or nil
+	if self.settings.save_book_description == nil then self.settings.save_book_description = true end
 	-- Raw catalog and pending-sync keys share the flat settings table so edits flush with it.
-	local defaults = { servers = {}, pending_syncs = {} }
-	for key, default in pairs(defaults) do
+	for _, key in ipairs({ "servers", "pending_syncs" }) do
 		local value = self.opds_settings:readSetting(key)
-		if value == nil then
-			value = copyTable(default)
-		end
+		if value == nil then value = {} end
 		self[key], self.settings[key] = value, value
 	end
 	self:onDispatcherRegisterActions()
@@ -98,7 +88,19 @@ function OPDS:addToMainMenu(menu_items)
 	menu_items.opdssync = {
 		text = _("OPDS Sync"),
 		sorting_hint = "search",
-		sub_item_table = SettingsMenu.create(self),
+		sub_item_table = {
+			{ text = _("Browse Catalogs"), callback = function() self:onShowOPDSSyncCatalog() end },
+			{ text = _("Sync"), callback = function() self:onStartOPDSSync() end },
+			{ text = _("Settings"), sub_item_table = {
+				{ text = _("Save Metadata with Downloads"),
+					checked_func = function() return self:getSetting("save_book_description") ~= false end,
+					callback = function()
+						local current = self:getSetting("save_book_description") ~= false
+						self:saveSetting("save_book_description", not current)
+						UIUtils.info(not current and _("Metadata will be saved with downloaded books.") or _("Metadata will no longer be saved with downloaded books."), 2)
+					end },
+			} },
+		},
 	}
 end
 
@@ -143,7 +145,14 @@ end
 
 -- Called by KOReader's plugin manager for "Delete plugin and settings"; files may already be gone, downloads stay.
 function OPDS:deletePluginSettings()
-	self.settings_manager:delete()
+	local storage = self.opds_settings
+	if storage.purge then
+		storage:purge()
+	else
+		os.remove(self.opds_settings_file)
+	end
+	os.remove(self.opds_settings_file .. ".old")
+	storage.file = nil
 	Covers.purgeCache()
 	self.updated = nil
 end

@@ -11,7 +11,6 @@ local Catalog = require("catalog")
 local Http = require("net.http")
 local RequestHeaders = require("lib.headers")
 local UIUtils = require("ui.utils")
-local ICONS = require("settings").ICONS
 
 local OPDSMenuBuilder = {}
 local function anchorFor(browser) return function() return browser.title_bar.left_button.image.dimen end end
@@ -21,7 +20,7 @@ local function closeRow(getDialog, text, action)
 		action()
 	end } }
 end
-local function addCatalogRow(browser, getDialog, catalog_url) return closeRow(getDialog, ICONS.ADD_CATALOG .. " " .. _("Add catalog"), function() browser:addSubCatalog(catalog_url) end) end
+local function addCatalogRow(browser, getDialog, catalog_url) return closeRow(getDialog, UIUtils.ICONS.ADD_CATALOG .. " " .. _("Add catalog"), function() browser:addSubCatalog(catalog_url) end) end
 function OPDSMenuBuilder.buildOPDSMenu(browser)
 	local dialog
 	local function getDialog() return dialog end

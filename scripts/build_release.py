@@ -49,7 +49,6 @@ SHIPPED = (
     "sync.lua",
     "covers.lua",
     "cover_loader.lua",
-    "settings.lua",
 )
 # Top-level directories that hold Lua code but are not part of the plugin.
 NON_RUNTIME = ("spec", "scripts", "tools", "docs")

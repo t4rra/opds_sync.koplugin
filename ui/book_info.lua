@@ -36,7 +36,6 @@ local Downloads = require("downloads")
 local CoverViewer = require("ui.cover_viewer")
 local UIUtils = require("ui.utils")
 local DownloadDialogs = require("ui.download_dialogs")
-local ICONS = require("settings").ICONS
 
 local BookInfoDialog = {}
 local COVER_EVENTS = { onKeyPress = true, onKeyRepeat = true, onGesture = true, onFocusMove = true }
@@ -202,10 +201,10 @@ function BookInfoDialog.build(browser, item)
 		local action_row = {}
 		if #downloadable == 1 then
 			local dl = downloadable[1]
-			local download_text = ICONS.DOWNLOAD .. " " .. _("Download") .. " (" .. string.upper(dl.filetype) .. ")"
+			local download_text = UIUtils.ICONS.DOWNLOAD .. " " .. _("Download") .. " (" .. string.upper(dl.filetype) .. ")"
 			action_row[1] = button(download_text, function() closeAndDownload(browser, item, dl) end)
 		else
-			action_row[1] = button(ICONS.DOWNLOAD .. " " .. _("Download…"), function()
+			action_row[1] = button(UIUtils.ICONS.DOWNLOAD .. " " .. _("Download…"), function()
 				showFormatSelectionDialog(browser, item, downloadable)
 			end)
 		end

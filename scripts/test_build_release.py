@@ -30,7 +30,6 @@ EXPECTED_SHIPPED = (
     "sync.lua",
     "covers.lua",
     "cover_loader.lua",
-    "settings.lua",
 )
 
 

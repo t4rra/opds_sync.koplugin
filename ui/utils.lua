@@ -15,6 +15,12 @@ local util = require("util")
 local _ = require("gettext")
 
 local UIUtils = {}
+
+UIUtils.ICONS = {
+	ADD_CATALOG = "\u{f067}",
+	DOWNLOAD = "\u{2B07}",
+}
+
 function UIUtils.parseTitleAuthor(entry)
 	local title, author = entry.title, entry.author
 	if (not title or title == "") and entry.text then

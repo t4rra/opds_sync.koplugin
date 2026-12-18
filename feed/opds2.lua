@@ -3,7 +3,6 @@ local DocumentRegistry = require("document/documentregistry")
 local _ = require("gettext")
 local UrlUtils = require("lib.url")
 local FileUtils = require("lib.file")
-local UriTemplate = require("lib.uri_template")
 local Entry = require("feed.entry")
 local Opds2 = {}
 
@@ -19,7 +18,7 @@ local function isLink(link)
 end
 
 local function isTemplated(link)
-	return link.templated == true or UriTemplate.isTemplated(link.href)
+	return link.templated == true or (type(link.href) == "string" and link.href:find("{[^{}]*}") ~= nil)
 end
 
 local function relSet(rel)

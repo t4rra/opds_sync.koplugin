@@ -64,14 +64,6 @@ describe("lib", function()
 		is_nil(H.apply(nil, { { name = "Host", value = "x" } })); local plain = { A = "1" }; eq(plain, H.apply(plain, nil))
 	end)
 
-	it("uri_template detects templated links", function()
-		local U = fresh("lib.uri_template")
-		is_true(U.isTemplated("/x{var}")); is_false(U.isTemplated("/x?y=1")); is_false(U.isTemplated("{unclosed")); is_false(U.isTemplated(nil))
-		local names = {}
-		for key in pairs(U) do names[#names + 1] = key end
-		same({ "isTemplated" }, names)
-	end)
-
 	it("json decodes with all backends, handles null/BOM/depth and missing decoder", function()
 		local J
 		for _, backend in ipairs({ { name = "rapidjson", setup = function() unavailable("json"); helper.stub("rapidjson", rapidjson_shim()) end },

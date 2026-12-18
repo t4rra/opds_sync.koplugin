@@ -316,6 +316,28 @@ local function makeTask(index, item, origin)
 	}
 end
 
+local function runDownloadTask(browser, task, total, progress_path, base_bytes, done_count)
+	local item = task.item
+	local name = basename(item.file)
+	local progress, state = itemProgress(progress_path, task.index, total, name, base_bytes, done_count)
+	local ok_called, ok = pcall(Downloads.downloadFile, browser, item.file, item.url,
+		item.username, item.password, nil, {
+			metadata = task.options.metadata,
+			basic_auth_origin = task.options.basic_auth_origin,
+			progress = progress,
+			stage_path = task.stage_path,
+		})
+	if not ok_called then
+		logger.warn("Downloads: download failed:", item.file, ok)
+		ok = false
+	end
+	if not ok and task.stage_path then pcall(os.remove, task.stage_path) end
+	if progress then
+		writeProgressFile(progress_path, task.index, total, base_bytes + (state.bytes or 0), name, done_count)
+	end
+	return ok, state.bytes or 0
+end
+
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi then ffi = nil end
 
@@ -402,26 +424,7 @@ local function runParallelDownloadBatch(browser, tasks, total, label)
 		local progress_path, result_path = progress_paths[slot], result_paths[slot]
 		local ok_pid, pid = pcall(FFIUtil.runInSubProcess, function()
 			if parent_pid and not armParentDeathSignal(parent_pid) then return end
-			local item = task.item
-			local name = basename(item.file)
-			local progress_cb, state = itemProgress(progress_path, task.index, total, name, 0, 0)
-			local options = {
-				metadata = task.options.metadata,
-				basic_auth_origin = task.options.basic_auth_origin,
-				progress = progress_cb,
-				stage_path = task.stage_path,
-			}
-			local ok_item, ok = pcall(Downloads.downloadFile, browser, item.file, item.url,
-				item.username, item.password, nil, options)
-			if not ok_item then
-				logger.warn("Downloads: parallel download failed:", item.file, ok)
-				ok = false
-			end
-			if not ok and task.stage_path then pcall(os.remove, task.stage_path) end
-			if progress_cb then
-				writeProgressFile(progress_path, task.index, total, state.bytes or 0, name, 0)
-			end
-			if ok then
+			if runDownloadTask(browser, task, total, progress_path, 0, 0) then
 				local handle = io.open(result_path, "w")
 				if handle then
 					handle:write(tostring(task.index), "\n")
@@ -556,30 +559,12 @@ local function runDownloads(browser, tasks, total, label)
 	local completed_seq, downloaded_seq = Trapper:dismissableRunInSubprocess(function()
 		local dl, done_count, base_bytes = {}, 0, 0
 		for _, task in ipairs(tasks) do
-			local item = task.item
-			local name = basename(item.file)
-			local progress_cb, state = itemProgress(progress_path, task.index, total, name, base_bytes, done_count)
-			local options = {
-				metadata = task.options.metadata,
-				basic_auth_origin = task.options.basic_auth_origin,
-				progress = progress_cb,
-				stage_path = task.stage_path,
-			}
-			local ok_called, ok = pcall(Downloads.downloadFile, browser, item.file, item.url,
-				item.username, item.password, nil, options)
-			if not ok_called then
-				logger.warn("Downloads: download failed:", item.file, ok)
-				ok = false
-			end
-			if not ok and task.stage_path then pcall(os.remove, task.stage_path) end
-			if progress_cb then
-				writeProgressFile(progress_path, task.index, total, base_bytes + (state.bytes or 0), name, done_count)
-			end
+			local ok, written = runDownloadTask(browser, task, total, progress_path, base_bytes, done_count)
 			if ok then
-				dl[item.file] = true
+				dl[task.item.file] = true
 				done_count = done_count + 1
 			end
-			base_bytes = base_bytes + (state.bytes or 0)
+			base_bytes = base_bytes + written
 		end
 		return dl
 	end, watch.dialog)

@@ -162,16 +162,18 @@ function Tracking.prune(manifest, active_urls)
 	return removed
 end
 
+function Tracking.update(sync_dir, catalog_url, items)
+	local manifest = Tracking.load(sync_dir)
+	local changed = Tracking.track(manifest, sync_dir, catalog_url, items)
+	return changed == 0 or Tracking.save(sync_dir, manifest)
+end
+
 function Tracking.recordDownload(sync_dir, catalog_url, identity, file)
 	if type(sync_dir) ~= "string" or sync_dir == "" or lfs.attributes(sync_dir, "mode") ~= "directory" then return false end
 	if type(catalog_url) ~= "string" or catalog_url == "" then return false end
 	if type(identity) ~= "string" or identity == "" then return false end
 	if not Tracking.resolve(sync_dir, file) then return false end
-	local manifest = Tracking.load(sync_dir)
-	if type(manifest) ~= "table" then return false end
-	local changed = Tracking.track(manifest, sync_dir, catalog_url, { { identity = identity, file = file } })
-	if changed > 0 and not Tracking.save(sync_dir, manifest) then return false end
-	return true
+	return Tracking.update(sync_dir, catalog_url, { { identity = identity, file = file } })
 end
 
 return Tracking

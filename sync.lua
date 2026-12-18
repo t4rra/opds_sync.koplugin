@@ -133,9 +133,7 @@ function Sync.fillPendingSyncs(browser, server)
 	end
 	local sync_dir = browser.settings and browser.settings.sync_dir
 	if sync_dir and #tracked > 0 then
-		local manifest = Tracking.load(sync_dir)
-		local changed = Tracking.track(manifest, sync_dir, server.url, tracked)
-		if changed > 0 and not Tracking.save(sync_dir, manifest) then
+		if not Tracking.update(sync_dir, server.url, tracked) then
 			logger.warn("OPDS Sync: could not save tracking manifest")
 		end
 	end

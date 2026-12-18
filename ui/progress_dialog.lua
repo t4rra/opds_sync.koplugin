@@ -23,8 +23,8 @@ local DownloadProgressDialog = InputContainer:extend {
 local function progressText(done, total, bytes, speed_bps)
 	local mb = string.format("%.0f", math.max(bytes or 0, 0) / 1048576)
 	local speed = string.format("%.1f", math.max(speed_bps or 0, 0) / 1048576)
-	if total and total > 0 then return T(_("%1 of %2 done · %3 MB downloaded · %4 MB/s"), done or 0, total, mb, speed) end
-	return T(_("%1 MB downloaded · %2 MB/s"), mb, speed)
+	if total and total > 0 then return T(_("%1 of %2 · %3 MB · %4 MB/s"), done or 0, total, mb, speed) end
+	return T(_("%1 MB · %2 MB/s"), mb, speed)
 end
 function DownloadProgressDialog:init()
 	self.dimen = Screen:getSize()

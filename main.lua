@@ -96,7 +96,7 @@ end
 function OPDS:addToMainMenu(menu_items)
 	if self.ui.document then return end
 	menu_items.opdssync = {
-		text = _("OPDS Sync Catalog"),
+		text = _("OPDS Sync"),
 		sorting_hint = "search",
 		sub_item_table = SettingsMenu.create(self),
 	}

@@ -9,6 +9,7 @@ local Fetch = require("feed.fetch")
 local Loader = require("feed.loader")
 local Headers = require("lib.headers")
 local Downloads = require("downloads")
+local UIUtils = require("ui.utils")
 
 local ICON_MENU, ICON_PLUS = "appbar.menu", "plus"
 local CATALOG_TYPE = "application/atom%+xml"
@@ -260,11 +261,10 @@ function OPDSBrowser:onGotoPage(page)
 end
 function OPDSBrowser:setSyncDir() require("sync").showSyncDirChooser(self) end
 function OPDSBrowser:getFileName(item)
-	local original = require("util").replaceAllInvalidChars(item.author and (item.author .. " - " .. item.title) or item.title)
-	return original, original
+	return UIUtils.defaultFilename(item)
 end
 function OPDSBrowser:updateFieldInCatalog(item, name, value)
-	Catalog.updateField(item, name, value)
+	item[name] = value
 	self:markDirty()
 end
 function OPDSBrowser:checkSyncDownload(idx) require("sync").checkAndStartSync(self, idx) end

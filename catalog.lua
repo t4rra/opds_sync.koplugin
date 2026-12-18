@@ -54,10 +54,6 @@ function Catalog.delete(servers, item_table, item)
 	return item_table
 end
 
-function Catalog.updateField(server, name, value)
-	server[name] = value
-end
-
 function Catalog.validateUrl(catalog_url)
 	local url = type(catalog_url) == "string" and catalog_url:match("^%s*(.-)%s*$") or ""
 	if url == "" then return false, _("URL cannot be empty") end

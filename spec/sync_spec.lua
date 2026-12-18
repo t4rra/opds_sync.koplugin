@@ -174,7 +174,7 @@ describe("downloads pure helpers", function()
 		end, mimeToExt = function(_, mime) return ({ ["application/epub+zip"] = "epub", ["application/pdf"] = "pdf" })[tostring(mime):lower()] end }
 		helper.global("DocumentRegistry", registry); helper.global("G_reader_settings", { readSetting = function(_, key) if key == "download_dir" then return "/books" end end })
 		local stubs = { device = { home_dir = "/sdcard", isAndroid = function() return false end }, ["document/documentregistry"] = registry, docsettings = {}, ltn12 = {}, socket = {},
-			socketutil = { set_timeout = function() end, reset_timeout = function() end }, ["socket.http"] = {}, ["net.http"] = { Errors = {} },
+			socketutil = { set_timeout = function() end, reset_timeout = function() end }, ["socket.http"] = {}, ["net.http"] = {},
 			["ui/uimanager"] = { show = function() end, close = function() end, scheduleIn = function() end, unschedule = function() end } }
 		for _, name in ipairs({ "ui/widget/buttondialog", "ui/widget/confirmbox", "ui/widget/infomessage", "ui/widget/inputdialog", "ui/widget/spinwidget", "ui/bidi", "ui/downloadmgr", "ui/progress_dialog", "ui/trapper" }) do stubs[name] = {} end
 		Downloads = helper.load("downloads", stubs)

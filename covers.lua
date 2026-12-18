@@ -18,7 +18,6 @@ local DECODED_MAX_BYTES = 8 * 1024 * 1024
 local CACHE_DIR = ((DataStorage.getFullDataDir and DataStorage:getFullDataDir()) or DataStorage:getDataDir())
 	.. "/cache/opds_sync/covers"
 local Cache = {}
-Covers.Cache = Cache
 
 local function cachePath(url)
 	local h1, h2 = 5381, 2166136261

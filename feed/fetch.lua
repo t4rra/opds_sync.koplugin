@@ -50,22 +50,22 @@ function FeedFetch.applyRequestState(state)
 	for _, message in ipairs(state.errors) do reportError(message) end
 end
 
-function FeedFetch.fetchFeed(item_url, headers_only, username, password, cached, state, basic_auth_origin)
+function FeedFetch.fetchFeed(item_url, username, password, cached, state, basic_auth_origin)
 	local BD = require("ui/bidi")
 	local socketutil = require("socketutil")
 	item_url = Url.stripFragment(item_url)
 	if basic_auth_origin == nil and state then basic_auth_origin = state.basic_auth_origin end
 	socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
 	local own_headers = { ["Accept-Encoding"] = "identity" }
-	if cached and not headers_only then
+	if cached then
 		own_headers["If-None-Match"] = cached.etag
 		own_headers["If-Modified-Since"] = cached.last_modified
 	end
 	local origin = RequestHeaders.originKey(item_url)
-	local send_accept = not headers_only and not (origin and refuses_accept[origin]) and not catalogSetsAccept(item_url)
+	local send_accept = not (origin and refuses_accept[origin]) and not catalogSetsAccept(item_url)
 	if send_accept then own_headers.Accept = CATALOG_ACCEPT end
 	local request = {
-		url = item_url, method = headers_only and "HEAD" or "GET",
+		url = item_url, method = "GET",
 		headers = own_headers, user = username, password = password,
 	}
 	local options = { basic_auth_origin = basic_auth_origin }
@@ -80,7 +80,6 @@ function FeedFetch.fetchFeed(item_url, headers_only, username, password, cached,
 		code, headers, status, info = select(2, Http.request(request, options))
 	end
 	socketutil:reset_timeout()
-	if headers_only then return headers end
 	if cached and code == 304 then return cached.xml, headers, cached.response_url end
 	if code == 200 then return info.body ~= "" and info.body, headers, info.url end
 	local text, icon
@@ -121,7 +120,7 @@ function FeedFetch.parseFeed(item_url, username, password, state, basic_auth_ori
 	local key = "opds|catalog|" .. Http.cacheKey(item_url, username, password, basic_auth_origin)
 	local cached = cache[key]
 	local feed, headers, response_url = FeedFetch.fetchFeed(
-		item_url, false, username, password, cached, state, basic_auth_origin
+		item_url, username, password, cached, state, basic_auth_origin
 	)
 	local content_type = headers and headers["content-type"]
 	if feed and cached and feed == cached.xml then

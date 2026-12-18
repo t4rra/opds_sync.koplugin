@@ -5,13 +5,6 @@ local Url = require("lib.url")
 local socket_url = require("socket.url")
 local Http = {}
 
-local Errors = {}
-for name in ("UNSUPPORTED_PROTOCOL TIMEOUT NETWORK_ERROR AUTH_REQUIRED AUTH_FAILED "
-	.. "SERVER_ERROR INCOMPLETE_CONTENT"):gmatch("%S+") do
-	Errors[name] = name
-end
-Http.Errors = Errors
-
 local MAX_REDIRECTS = 5
 local DEFAULT_TIMEOUT = 10
 local MAX_TIME = 30
@@ -79,7 +72,7 @@ function Http.request(request, options)
 	while true do
 		info.url = url
 		local origin = Headers.originKey(url)
-		if not origin then return nil, Errors.UNSUPPORTED_PROTOCOL, nil, nil, info end
+		if not origin then return nil, "UNSUPPORTED_PROTOCOL", nil, nil, info end
 		local sink, chunks, sink_error
 		if options.sink then
 			sink, sink_error = options.sink()

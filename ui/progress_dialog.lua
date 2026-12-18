@@ -93,5 +93,4 @@ function DownloadProgressDialog:onDismiss()
 end
 DownloadProgressDialog.onTapClose = DownloadProgressDialog.onDismiss
 DownloadProgressDialog.onAnyKeyPressed = DownloadProgressDialog.onDismiss
-DownloadProgressDialog.formatProgress = progressText
 return DownloadProgressDialog

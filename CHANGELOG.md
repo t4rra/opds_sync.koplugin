@@ -7,29 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-OPDS Sync v2. Big codebase/doc cleanup + removing unnecessary features.
+## [2.0.0] - 2026-12-20
 
 ### Added
 
-- Per-catalog **Create collection** toggle that lazily creates/reuses a KOReader collection named after the catalog for synced and manually downloaded books (backfilled on next sync).
+- Per-catalog **Create collection** toggle that lazily creates or reuses a KOReader collection named after the catalog for synced and manually downloaded books (backfilled on next sync).
 
 ### Changed
 
-- Renamed the plugin/repo from OPDS Sync.
-- Parallel/round-robin downloading system to increase download speed.
-	- Improved download progress indicator to reflect parallel downloads.
-- Massive codebase + test suite + docs reduction.
-- Unified per-catalog book tracking for regular and mirror sync.
+- Renamed from OPDS Plus to OPDS Sync.
+- Sync downloads run in parallel with aggregate progress; batch files are staged until complete.
+- Per-catalog book tracking is unified for sync and mirror sync.
 
 ### Removed
 
-- Removed page streaming, in-app updates, authentication document discovery, search and facets, default catalogs, appearance settings and the manual download queue.
-- Removed sync size, file type and server filename options
+- Page streaming, in-app updates, authentication discovery, search and facets, default catalogs, appearance settings, the manual download queue, and sync size/file-type/server-filename options.
 
 ### Fixed
 
-- Mirror removal keeps a file still used by another catalog/collection and only removes the book from that catalog's collection.
-- Live indicator on Android systems now update as expected.
+- Mirror sync keeps a file still used by another catalog or collection and removes it only from the catalog's collection.
+- Android live indicator updates.
 
 ## [1.7.0-t4rra.1] - 2026-11-14
 

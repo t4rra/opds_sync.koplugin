@@ -10,7 +10,7 @@ KOReader plugin for browsing and syncing from OPDS servers.
 | **Downloads**   | Manual single-book downloads with progress and folder/filename options. |
 | **Sync**        | Downloads all new books from a catalog automatically.                   |
 | **Mirror sync** | (Optional) books removed from catalog are removed from device.          |
-| **Metadata**    | Improved metadata support for comic files.                              |
+| **Metadata**    | Saves missing catalog metadata in KOReader for downloaded books.        |
 
 ## Install
 
@@ -26,11 +26,11 @@ Alternatively:
 ### Setup
 
 1. From KOReader's search tab, open `OPDS Sync` > `Browse Catalogs`
-2. Under the top-left menu, set your download folder with `Set sync folder`
+2. Under the top-left menu, set your sync folder with `Set sync folder`
 3. Add your server with `Add OPDS catalog`.
    - To download new books on sync, select `Sync catalog`.
    - To automatically delete books removed from the catalog, select `Mirror sync`.
-   - To create a collection for this catalog, select `Create catalog`.
+   - To create a collection for this catalog, select `Create collection`.
 
 ### Sync
 

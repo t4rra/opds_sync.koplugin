@@ -81,8 +81,7 @@ function CoverLoader.loadVisibleCovers(menu)
 		end
 		return render_next()
 	end
-	local batch, halt = Covers.loadImages(urls, render_callback, menu.root_catalog_username, menu.root_catalog_password,
-		menu.root_catalog_url or false)
+	local batch, halt = Covers.loadImages(urls, render_callback, menu.session)
 	menu._cover_batch, batch.pause_until = batch, menu._cover_pause_until
 	menu._items_to_update = {}
 	return halt

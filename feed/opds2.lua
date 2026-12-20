@@ -4,6 +4,7 @@ local _ = require("gettext")
 local UrlUtils = require("lib.url")
 local FileUtils = require("lib.file")
 local Entry = require("feed.entry")
+local Protocol = require("feed.protocol")
 local Opds2 = {}
 
 local SHELF_FRAGMENT = "#opdssync-group="
@@ -123,14 +124,14 @@ local function seriesOf(metadata, language)
 	end
 end
 
-local function imagesOf(images, context)
+local function imagesOf(images)
 	local first, thumb, image, smallest, largest, smallest_area, largest_area
 	for _, candidate in ipairs(list(images)) do
 		if isLink(candidate) and not isTemplated(candidate) then
 			first = first or candidate
 			for rel in pairs(relSet(candidate.rel)) do
-				if context.thumbnail_rel[rel] then thumb = thumb or candidate
-				elseif context.image_rel[rel] then image = image or candidate end
+				if Protocol.THUMBNAIL_REL[rel] then thumb = thumb or candidate
+				elseif Protocol.IMAGE_REL[rel] then image = image or candidate end
 			end
 			local width, height = tonumber(candidate.width), tonumber(candidate.height)
 			if width and height and width > 0 and height > 0 then
@@ -159,20 +160,20 @@ local function hasProvider(mime)
 	return FileUtils.mimeExtension(mime, DocumentRegistry) ~= nil
 end
 
-local function acquisitionsOf(links, build_href, context, language)
+local function acquisitionsOf(links, build_href, language)
 	local acquisitions = {}
 	for _, link in ipairs(list(links)) do
 		if isLink(link) and not isTemplated(link) then
 			local rels, mime = relSet(link.rel), link.type
 			local accepted = false
 			for rel in pairs(rels) do
-				if rel:match(context.acquisition_rel) then
+				if rel:match(Protocol.ACQUISITION_REL) then
 					accepted = true
 					break
 				end
 			end
 			if accepted and not hasProvider(mime) then mime = finalIndirectType(link.properties) or mime end
-			if rels[context.borrow_rel] then
+			if rels[Protocol.BORROW_REL] then
 				acquisitions[#acquisitions + 1] = { type = "borrow" }
 			elseif accepted or (not rels.self and not rels.alternate and hasProvider(mime)) then
 				acquisitions[#acquisitions + 1] = {
@@ -184,10 +185,10 @@ local function acquisitionsOf(links, build_href, context, language)
 	return acquisitions
 end
 
-local function publicationItem(publication, build_href, context, language)
+local function publicationItem(publication, build_href, language)
 	if type(publication) ~= "table" then return nil end
 	local metadata = type(publication.metadata) == "table" and publication.metadata or {}
-	local item = { acquisitions = acquisitionsOf(publication.links, build_href, context, language) }
+	local item = { acquisitions = acquisitionsOf(publication.links, build_href, language) }
 	local title = localized(metadata.title, language) or _("Unknown")
 	local author = joinedContributors(metadata.author, language)
 		or joinedContributors(metadata.contributor, language)
@@ -195,7 +196,7 @@ local function publicationItem(publication, build_href, context, language)
 	item.series, item.series_index = seriesOf(metadata, language)
 	item.publisher = joinedContributors(metadata.publisher, language)
 	item.published, item.language = Entry.formatDate(metadata.published), languageOf(metadata)
-	local thumbnail, image = imagesOf(publication.images, context)
+	local thumbnail, image = imagesOf(publication.images)
 	item.thumbnail, item.image = thumbnail and build_href(thumbnail), image and build_href(image)
 	Entry.selectCover(item)
 	local description = localized(metadata.description, language)
@@ -274,7 +275,7 @@ function Opds2.map(catalog, item_url, context)
 	items.hrefs = hrefs
 	local function addPublications(publications)
 		for _, publication in ipairs(list(publications)) do
-			local item = publicationItem(publication, build_href, context, language)
+			local item = publicationItem(publication, build_href, language)
 			if item then items[#items + 1] = item end
 		end
 	end

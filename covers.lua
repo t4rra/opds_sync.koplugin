@@ -175,7 +175,7 @@ Batch.__index = Batch
 
 function Batch:defer(seconds) self.pause_until = math.max(self.pause_until or 0, time.now() + time.s(seconds or INPUT_QUIET_TIME)) end
 
-local function startFetch(url, username, password, basic_auth_origin)
+local function startFetch(url, session)
 	-- A pipe could fill and block the child, so the body goes through a temporary file.
 	local has_path, path = pcall(os.tmpname)
 	if not has_path or not path then return nil end
@@ -186,7 +186,7 @@ local function startFetch(url, username, password, basic_auth_origin)
 			local word = ffi.typeof("unsigned long")
 			if ffi.C.prctl(1, word(9), word(0), word(0), word(0)) ~= 0 or ffi.C.getppid() ~= parent then return end
 		end
-		local success, content = Http.fetch(url, IMAGE_TIMEOUT, IMAGE_MAX_TIME, username, password, basic_auth_origin)
+		local success, content = Http.fetch(url, IMAGE_TIMEOUT, IMAGE_MAX_TIME, session.username, session.password, session.origin)
 		if success and content and content ~= "" then
 			local file = io.open(path, "wb")
 			if file then
@@ -230,6 +230,7 @@ end
 local function startBatch(batch, urls, callback)
 	loadImageDeps()
 	setmetatable(batch, Batch)
+	local session = batch.session or {}
 	batch.callback, batch.loading = callback, #urls > 0
 	local stop_loading, delivered, blocked = false, false, false
 	local next_index, jobs, ready = 1, {}, {}
@@ -305,7 +306,7 @@ local function startBatch(batch, urls, callback)
 				next_index = next_index + 1
 			end
 			local fetch = pending_fetch
-			local cache_key = Http.cacheKey(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
+			local cache_key = Http.cacheKey(fetch.url, session.username, session.password, session.origin)
 			-- Headers or credentials may change while waiting for another batch's worker slot.
 			if fetch.cache_key ~= cache_key then
 				fetch.cache_key = cache_key
@@ -319,13 +320,13 @@ local function startBatch(batch, urls, callback)
 			-- Contention is not a fork failure: wait rather than fetching synchronously.
 			if pending_fetch and active_jobs < MAX_PARALLEL then
 				pending_fetch = nil
-				local job = startFetch(fetch.url, batch.username, batch.password, batch.basic_auth_origin)
+				local job = startFetch(fetch.url, session)
 				if job then
 					job.stale_content, job.cache_key = fetch.stale_content, fetch.cache_key
 					jobs[#jobs + 1] = job
 				else
 					local success, content = Http.fetch(fetch.url, IMAGE_TIMEOUT, IMAGE_MAX_TIME,
-						batch.username, batch.password, batch.basic_auth_origin)
+						session.username, session.password, session.origin)
 					deliver(fetch.url, success and content or nil, fetch.cache_key, fetch.stale_content)
 					-- The fetch blocked the UI: end this tick so it can run before the next cover.
 					blocked = true
@@ -349,8 +350,8 @@ local function startBatch(batch, urls, callback)
 	return batch, halt
 end
 
-function Covers.loadImages(urls, callback, username, password, basic_auth_origin)
-	return startBatch({ username = username, password = password, basic_auth_origin = basic_auth_origin }, urls, callback)
+function Covers.loadImages(urls, callback, session)
+	return startBatch({ session = session }, urls, callback)
 end
 
 function Covers.purgeCache() Cache.purge() end

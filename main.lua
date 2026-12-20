@@ -12,6 +12,9 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 local UIUtils = require("ui.utils")
 local Covers = require("covers")
+local Loader = require("feed.loader")
+local Sync = require("sync")
+local Http = require("net.http")
 local V = require("opds_sync_version")
 
 local OPDS = WidgetContainer:extend {
@@ -31,6 +34,7 @@ function OPDS:init()
 		if value == nil then value = {} end
 		self[key], self.settings[key] = value, value
 	end
+	Http.setCatalogs(self.servers)
 	self:onDispatcherRegisterActions()
 	self.ui.menu:registerToMainMenu(self)
 end
@@ -53,6 +57,18 @@ function OPDS:onDispatcherRegisterActions()
 		action.filemanager = true
 		Dispatcher:registerAction(id, action)
 	end
+end
+
+function OPDS:markDirty()
+	self.updated = true
+end
+
+function OPDS:getFileName(item)
+	return UIUtils.defaultFilename(item)
+end
+
+function OPDS:genItemTableFromURL(item_url, context)
+	return Loader.loadItems(item_url, context)
 end
 
 function OPDS:_createBrowserInstance()
@@ -113,9 +129,7 @@ end
 
 function OPDS:onStartOPDSSync()
 	NetworkMgr:runWhenConnected(function()
-		local browser = self:_createBrowserInstance()
-		browser.sync_force = false
-		browser:checkSyncDownload()
+		Sync.checkAndStartSync(self)
 	end)
 end
 

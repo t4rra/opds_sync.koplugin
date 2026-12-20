@@ -51,11 +51,10 @@ local function newTempPath(prefix)
 	return path
 end
 
--- Progress line polled by the UI: index<TAB>total<TAB>bytes<TAB>done<TAB>name
-local function writeProgressFile(path, index, total, bytes, name, done)
+local function writeProgressFile(path, total, bytes, name, done)
 	local handle = path and io.open(path, "w")
 	if not handle then return end
-	handle:write(string.format("%d\t%d\t%d\t%d\t%s\n", index or 0, total or 0, bytes or 0, done or 0, name or ""))
+	handle:write(string.format("%d\t%d\t%d\t%s\n", total or 0, bytes or 0, done or 0, name or ""))
 	handle:close()
 end
 
@@ -64,21 +63,21 @@ local function readProgressFile(path)
 	if not handle then return nil end
 	local line = handle:read("*l") or ""
 	handle:close()
-	local index, total, bytes, done, name = line:match("^(%d+)\t(%d+)\t(%d+)\t(%d+)\t(.*)$")
-	if not index then return nil end
-	return { index = tonumber(index), total = tonumber(total), bytes = tonumber(bytes), done = tonumber(done), name = name }
+	local total, bytes, done, name = line:match("^(%d+)\t(%d+)\t(%d+)\t(.*)$")
+	if not total then return nil end
+	return { total = tonumber(total), bytes = tonumber(bytes), done = tonumber(done), name = name }
 end
 
-local function itemProgress(progress_path, index, total, name, base_bytes, done_count)
+local function itemProgress(progress_path, total, name, base_bytes, done_count)
 	if not progress_path then return nil, { bytes = 0 } end
 	local base = base_bytes or 0
-	writeProgressFile(progress_path, index, total, base, name, done_count or 0)
+	writeProgressFile(progress_path, total, base, name, done_count or 0)
 	local state = { bytes = 0, last_report = 0 }
 	return function(bytes)
 		if bytes < state.last_report then state.last_report = 0 end
 		if bytes - state.last_report >= PROGRESS_REPORT_STEP then
 			state.last_report = bytes
-			writeProgressFile(progress_path, index, total, base + bytes, name, done_count or 0)
+			writeProgressFile(progress_path, total, base + bytes, name, done_count or 0)
 		end
 		state.bytes = bytes
 	end, state
@@ -115,7 +114,6 @@ local function startProgressWatch(label, progress_path, total)
 		if data then
 			state.dialog:reportProgress({
 				book = data.name,
-				index = data.index,
 				done = data.done,
 				total = data.total or total,
 				bytes = data.bytes,
@@ -134,14 +132,12 @@ function Downloads.getFiletype(link)
 	return File.mimeExtension(type(link) == "table" and link.type or nil, DocumentRegistry)
 end
 
-function Downloads.currentDir(browser)
-	if browser.sync then return browser.settings.sync_dir end
+function Downloads.currentDir()
 	return G_reader_settings:readSetting("download_dir") or G_reader_settings:readSetting("home_dir")
 		or Device.home_dir or G_reader_settings:readSetting("lastdir")
 end
 
-function Downloads.localPath(browser, filename, filetype)
-	local download_dir = Downloads.currentDir(browser)
+function Downloads.localPath(download_dir, filename, filetype)
 	filename = filename .. "." .. filetype:lower()
 	filename = util.getSafeFilename(filename, download_dir)
 	filename = (download_dir ~= "/" and download_dir or "") .. "/" .. filename
@@ -199,8 +195,7 @@ local function fileSaveError(local_path, detail) UIManager:show(InfoMessage:new 
 function Downloads.downloadFile(browser, local_path, remote_url, username, password, caller_callback, options)
 	options = type(options) == "table" and options or {}
 	logger.dbg("Downloading file", local_path, "from", remote_url)
-	local basic_auth_origin = options.basic_auth_origin
-	if basic_auth_origin == nil then basic_auth_origin = browser.root_catalog_url or false end
+	local basic_auth_origin = options.basic_auth_origin or false
 	local parsed = type(remote_url) == "string" and url.parse(remote_url)
 	if not parsed or not parsed.host or (parsed.scheme ~= "http" and parsed.scheme ~= "https") then
 		if not parsed or not parsed.host then logger.warn("Downloads:downloadFile: invalid download URL") end
@@ -252,21 +247,15 @@ function Downloads.downloadFile(browser, local_path, remote_url, username, passw
 	end
 	if code == 200 then
 		logger.dbg("File downloaded to", local_path)
-		local metadata = type(options.metadata) == "table" and options.metadata
-			or type(options.description) == "string" and { description = options.description } or nil
+		local metadata = type(options.metadata) == "table" and options.metadata or nil
 		if metadata and (not browser.settings or browser.settings.save_book_description ~= false) then
 			Downloads.saveMetadata(local_path, metadata)
 		end
 		if caller_callback then caller_callback(local_path) end
 		return true
-	elseif code == 302 and info and type(info.url) == "string" and info.url:match("^https")
-		and headers and headers.location and headers.location:match("^http[^s]") then
+	elseif info and info.blocked_downgrade then
 		os.remove(work_path)
-		local text = T(
-			_("Insecure HTTPS → HTTP downgrade attempted by redirect from:\n\n'%1'\n\nto\n\n'%2'.\n\nPlease inform the server administrator that many clients disallow this because it could be a downgrade attack."),
-			BD.url(info.url), BD.url(headers.location)
-		)
-		UIManager:show(InfoMessage:new { icon = "notice-warning", text = text })
+		UIManager:show(InfoMessage:new { icon = "notice-warning", text = Http.downgradeMessage(info.blocked_downgrade) })
 	else
 		os.remove(work_path)
 		logger.dbg("Downloads:downloadFile: Request failed:", status or code, headers)
@@ -279,10 +268,6 @@ function Downloads.checkDownloadFile(browser, local_path, remote_url, username, 
 	local download_options = {}
 	for key, value in pairs(options or {}) do
 		download_options[key] = value
-	end
-	-- Capture credential provenance before the delayed download or later catalog navigation.
-	if download_options.basic_auth_origin == nil then
-		download_options.basic_auth_origin = browser.root_catalog_url or false
 	end
 	local function download()
 		UIManager:scheduleIn(DOWNLOAD_SCHEDULE_DELAY, function()
@@ -308,32 +293,28 @@ local function makeTask(index, item, origin)
 	return {
 		index = index,
 		item = item,
-		stage_path = item.file .. ".part",
 		options = {
-			metadata = item.metadata or (item.info and { description = item.info }),
+			metadata = item.metadata,
 			basic_auth_origin = origin,
+			stage_path = item.file .. ".part",
 		},
 	}
 end
 
 local function runDownloadTask(browser, task, total, progress_path, base_bytes, done_count)
-	local item = task.item
+	local item, options = task.item, task.options
 	local name = basename(item.file)
-	local progress, state = itemProgress(progress_path, task.index, total, name, base_bytes, done_count)
+	local progress, state = itemProgress(progress_path, total, name, base_bytes, done_count)
+	options.progress = progress
 	local ok_called, ok = pcall(Downloads.downloadFile, browser, item.file, item.url,
-		item.username, item.password, nil, {
-			metadata = task.options.metadata,
-			basic_auth_origin = task.options.basic_auth_origin,
-			progress = progress,
-			stage_path = task.stage_path,
-		})
+		item.username, item.password, nil, options)
 	if not ok_called then
 		logger.warn("Downloads: download failed:", item.file, ok)
 		ok = false
 	end
-	if not ok and task.stage_path then pcall(os.remove, task.stage_path) end
+	if not ok then pcall(os.remove, options.stage_path) end
 	if progress then
-		writeProgressFile(progress_path, task.index, total, base_bytes + (state.bytes or 0), name, done_count)
+		writeProgressFile(progress_path, total, base_bytes + (state.bytes or 0), name, done_count)
 	end
 	return ok, state.bytes or 0
 end
@@ -490,8 +471,7 @@ local function runParallelDownloadBatch(browser, tasks, total, label)
 			local data = readProgressFile(progress_paths[worker.slot])
 			if data then
 				total_bytes = total_bytes + (data.bytes or 0)
-				local stamp = string.format("%d\t%d\t%d\t%s", data.index or 0,
-					data.total or 0, data.bytes or 0, data.name or "")
+				local stamp = string.format("%d\t%d\t%s", data.total or 0, data.bytes or 0, data.name or "")
 				if seen[worker.slot] ~= stamp then
 					seen[worker.slot] = stamp
 					latest = data
@@ -500,7 +480,6 @@ local function runParallelDownloadBatch(browser, tasks, total, label)
 		end
 		dialog:reportProgress({
 			book = latest and latest.name or nil,
-			index = latest and latest.index or nil,
 			done = done_count,
 			total = total,
 			bytes = total_bytes,
@@ -539,9 +518,7 @@ local function runParallelDownloadBatch(browser, tasks, total, label)
 	end
 	updateProgress()
 	finishProgressWatch({ dialog = dialog, paths = temp_paths })
-	for _, task in ipairs(tasks) do
-		if task.stage_path then pcall(os.remove, task.stage_path) end
-	end
+	for _, task in ipairs(tasks) do pcall(os.remove, task.options.stage_path) end
 	local downloaded = {}
 	for _, task in ipairs(tasks) do
 		if success[task.index] then downloaded[task.item.file] = true end
@@ -569,13 +546,11 @@ local function runDownloads(browser, tasks, total, label)
 		return dl
 	end, watch.dialog)
 	finishProgressWatch(watch)
-	for _, task in ipairs(tasks) do
-		if task.stage_path then pcall(os.remove, task.stage_path) end
-	end
+	for _, task in ipairs(tasks) do pcall(os.remove, task.options.stage_path) end
 	return completed_seq, downloaded_seq
 end
 
-local function finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list)
+local function finishPendingSyncs(browser, run, dl_list, completed, downloaded, duplicate_list)
 	for file in pairs(downloaded or {}) do
 		invalidateBookInfoCache(file)
 	end
@@ -601,24 +576,24 @@ local function finishPendingSyncs(browser, dl_list, completed, downloaded, dupli
 	end
 	local failed = {}
 	for _, item in ipairs(dl_list) do failed[#failed + 1] = item end
-	browser.sync_report = { downloaded = count, failed = failed, interrupted = not completed, duplicates = duplicate_list }
+	run.report = { downloaded = count, failed = failed, interrupted = not completed, duplicates = duplicate_list }
 	markDirty(browser)
 end
 
-function Downloads.downloadPendingSyncs(browser, dl_list)
+function Downloads.downloadPendingSyncs(browser, run)
+	local dl_list = run.pending_syncs
 	local progress_total = 0
-	browser.sync_report = nil
-	local server_list = browser.sync_server_list or {}
+	run.report = nil
 	local duplicate_list, tasks = {}, {}
 	for index, item in ipairs(dl_list) do
-		if server_list[item.catalog] and lfs.attributes(item.file) and not browser.sync_force then
+		if run.server_list[item.catalog] and lfs.attributes(item.file) and not run.force then
 			duplicate_list[#duplicate_list + 1] = item
-		elseif server_list[item.catalog] then
+		elseif run.server_list[item.catalog] then
 			progress_total = progress_total + 1
 			tasks[#tasks + 1] = makeTask(index, item, item.catalog or false)
 		end
 	end
 	local completed, downloaded = runDownloads(browser, tasks, progress_total, _("Downloading… (tap to cancel)"))
-	finishPendingSyncs(browser, dl_list, completed, downloaded, duplicate_list)
+	finishPendingSyncs(browser, run, dl_list, completed, downloaded, duplicate_list)
 end
 return Downloads

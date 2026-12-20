@@ -13,14 +13,20 @@ function Loader.prepare(url, context)
 		local items = FeedFetch.genItemTableFromURL(
 			url, context.username, context.password,
 			function(catalog, address)
-				local mapper = Parser.isOpds2(catalog) and Opds2Mapper or AtomMapper
-				return mapper.map(catalog, address, context)
+				if Parser.isOpds2(catalog) then return Opds2Mapper.map(catalog, address, context) end
+				return AtomMapper.map(catalog, address)
 			end,
 			state
 		)
 		return { items = items, state = state }
 	end)
 	return ok and result or { error = tostring(result), state = state }
+end
+
+function Loader.loadItems(item_url, context)
+	local packet = Loader.prepare(item_url, context)
+	if packet.state then FeedFetch.applyRequestState(packet.state) end
+	return packet.items or {}
 end
 
 function Loader.start(url, context, callback)

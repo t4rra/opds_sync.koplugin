@@ -5,6 +5,12 @@ local eq, same, is_nil, is_true, is_false, match = assert.equals, assert.same, a
 describe("feed", function()
 	after_each(helper.reset)
 	local function fresh(name, stubs) helper.reset(); return helper.load(name, stubs or {}) end
+	local function registry()
+		local m = { ["application/epub+zip"] = "epub", ["application/pdf"] = "pdf", ["application/x-cbz"] = "cbz", ["application/vnd.comicbook+zip"] = "cbz" }
+		return { mimeToExt = function(_, mime) return m[mime] end, hasProvider = function(_, file, mime)
+			if mime then return m[mime] ~= nil end; local ext = type(file) == "string" and file:match("%.([^./]+)$"); return ext == "epub" or ext == "pdf" or ext == "cbz"
+		end }
+	end
 
 	it("parser detects formats, tags/prunes OPDS2 and raises clear errors", function()
 		local atom_inputs, null = {}, {}
@@ -80,15 +86,20 @@ describe("feed", function()
 	it("catalog validates URLs, builds root entries/items, edits checkpoints and deletes", function()
 		local Catalog = fresh("catalog")
 		local function numbered(menu) for i, e in ipairs(menu) do e.idx = i end; return menu end
-		local function fields(o)
-			local v = { "Shelf", "https://example.org/opds", "", "" }
-			for i, value in pairs(o or {}) do v[i] = value end; return v
+		local function input(o)
+			local value = { title = "Shelf", url = "https://example.org/opds", username = "", password = "" }
+			for key, item in pairs(o or {}) do value[key] = item end
+			return value
 		end
 		for _, c in ipairs({ { "https://a.opds/x", "https://a.opds/x" }, { "localhost:8080/opds", "http://localhost:8080/opds" }, { "http://calibre_web:8083/opds", "http://calibre_web:8083/opds" },
 			{ "[::1]:8083/opds", "http://[::1]:8083/opds" }, { "HTTP://Example.org/OPDS", "http://Example.org/OPDS" }, { "  https://a.opds/x \n", "https://a.opds/x" } }) do same({ true, c[2] }, { Catalog.validateUrl(c[1]) }, c[1]) end
 		for _, c in ipairs({ { "", "URL cannot be empty" }, { "ftp://a.opds/x", "Only HTTP and HTTPS protocols are supported" }, { "http://", "Missing hostname" },
 			{ "http://exa mple.org/x", "Invalid hostname format" }, { "http://fe80::1/x", "Invalid hostname format" }, { "http://a.opds:65536/x", "Invalid port" } }) do same({ false, c[2] }, { Catalog.validateUrl(c[1]) }, c[1]) end
 		local Localized = fresh("catalog", { gettext = function(text) return "<" .. text .. ">" end }); eq("<URL cannot be empty>", select(2, Localized.validateUrl(""))); Catalog = fresh("catalog")
+		local session = Catalog.session({ text = "Root", url = "https://user:pass@Example.org:443/opds", username = "u", password = "p", collection = true })
+		same({ "Root", "u", "p", true, "https://example.org:443" },
+			{ session.title, session.username, session.password, session.collection, session.origin })
+		same({ username = "u", password = "p", basic_auth_origin = "https://example.org:443", sync = true }, Catalog.context(session, true))
 		local headers = { { name = "X-Api-Key", value = "k" } }
 		local entry = Catalog.buildRootEntry({ title = "Lib", url = "https://e.org/opds", username = "ann", password = "pw", headers = headers, sync = true, mirror = true })
 		same({ "\u{f46a} \u{f2c0}", "Lib", "ann", "pw" }, { entry.mandatory, entry.text, entry.username, entry.password }); same(headers, entry.headers)
@@ -98,28 +109,28 @@ describe("feed", function()
 		local menu = Catalog.rootItems({ { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds" } })
 		same({ "A", "B", 2 }, { menu[1].text, menu[2].text, #menu })
 		local servers = {}; menu = numbered(Catalog.rootItems(servers))
-		local idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "New", "example.org/opds", "me", "secret", true, headers, true }))
-		same({ 1, 1, true }, { idx, itemnumber, refresh }); same({ "http://example.org/opds", "me", "secret" }, { servers[1].url, servers[1].username, servers[1].password })
+		local itemnumber, refresh = Catalog.edit(servers, menu, input({ title = "New", url = "example.org/opds", username = "me", password = "secret", sync = true, headers = headers, mirror = true }))
+		same({ 1, true }, { itemnumber, refresh }); same({ "http://example.org/opds", "me", "secret" }, { servers[1].url, servers[1].username, servers[1].password })
 		is_true(servers[1].sync and servers[1].mirror); headers[1].value = "changed"; same({ "k", menu[1] }, { servers[1].headers[1].value, Catalog.buildRootEntry(servers[1]) })
 		local a, b = { title = "A", url = "http://a.opds" }, { title = "B", url = "http://b.opds", username = "old", password = "oldpw", sync = true,
 			last_download = "http://b.opds/book/9", headers = { { name = "X-Old", value = "1" } } }
 		servers = { a, b, { title = "C", url = "http://c.opds" } }; menu = numbered(Catalog.rootItems(servers))
-		idx, itemnumber, refresh = Catalog.edit(servers, menu, fields({ "B renamed", "b.opds", "", "", nil, {} }), menu[2])
-		same({ 2, -1, true }, { idx, itemnumber, refresh }); same({ "B renamed", "http://b.opds" }, { servers[2].title, servers[2].url })
+		itemnumber, refresh = Catalog.edit(servers, menu, input({ title = "B renamed", url = "b.opds", headers = {} }), menu[2])
+		same({ -1, true }, { itemnumber, refresh }); same({ "B renamed", "http://b.opds" }, { servers[2].title, servers[2].url })
 		is_nil(servers[2].username or servers[2].password or servers[2].sync or servers[2].headers); same({ "http://b.opds/book/9", "B renamed", "" }, { servers[2].last_download, menu[2].text, menu[2].mandatory })
-		Catalog.edit(servers, menu, fields({ "B moved", "https://moved.opds" }), menu[2]); is_nil(servers[2].last_download); is_nil(servers[2].sync)
-		is_false(select(3, Catalog.edit(servers, menu, fields(), menu[1], true)))
+		Catalog.edit(servers, menu, input({ title = "B moved", url = "https://moved.opds" }), menu[2]); is_nil(servers[2].last_download); is_nil(servers[2].sync)
+		is_false(select(2, Catalog.edit(servers, menu, input(), menu[1], true)))
 		servers = { { title = "A", url = "http://a.example/opds" }, { title = "B", url = "http://b.example/opds" }, { title = "C", url = "http://c.example/opds" } }
 		menu = numbered(Catalog.rootItems(servers)); same(menu, Catalog.delete(servers, menu, menu[3])); same({ "A", "B", "A", "B" }, { servers[1].title, servers[2].title, menu[1].text, menu[2].text }); is_nil(menu[3])
 		servers = {}; menu = numbered(Catalog.rootItems(servers))
-		Catalog.edit(servers, menu, fields({ [8] = true }))
+		Catalog.edit(servers, menu, input({ collection = true }))
 		is_true(servers[1].collection); is_true(menu[1].collection)
 		menu[1].idx = 1
 		is_true(Catalog.buildRootEntry({ title = "T", url = "http://t.opds", collection = true }).collection)
 		is_nil(Catalog.buildRootEntry({ title = "Bare", url = "http://b.opds" }).collection)
-		Catalog.edit(servers, menu, fields({ [8] = false }), menu[1])
+		Catalog.edit(servers, menu, input({ collection = false }), menu[1])
 		is_nil(servers[1].collection); is_nil(menu[1].collection)
-		Catalog.edit(servers, menu, fields(), menu[1])
+		Catalog.edit(servers, menu, input(), menu[1])
 		is_nil(servers[1].collection)
 	end)
 
@@ -127,26 +138,54 @@ describe("feed", function()
 		local Catalog = fresh("catalog")
 		local servers = { { title = "Shelf", url = "http://shelf.example/opds" } }
 		local item_table = { { text = "Book", url = "http://shelf.example/opds/book/1" } }
-		local idx, itemnumber, refresh = Catalog.edit(servers, item_table, { "Sub", "sub.example/opds" }, nil, true)
-		same({ 2, 2, false }, { idx, itemnumber, refresh })
+		local itemnumber, refresh = Catalog.edit(servers, item_table, { title = "Sub", url = "sub.example/opds" }, nil, true)
+		same({ 2, false }, { itemnumber, refresh })
 		same({ "Sub", "http://sub.example/opds" }, { servers[2].title, servers[2].url })
 		same({ { text = "Book", url = "http://shelf.example/opds/book/1" } }, item_table)
 		is_nil(item_table[2])
 	end)
 
+	it("atom maps OPDS1 navigation, acquisitions, cover selection and pdf links", function()
+		local BASE = "https://library.example.org/opds/catalog"
+		local Atom = fresh("feed.atom", { luxl = {}, ["document/documentregistry"] = registry() })
+		local catalog = { feed = {
+			link = {
+				{ type = "application/atom+xml;profile=opds-catalog", rel = "self", href = "/opds/catalog" },
+				{ type = "application/atom+xml;profile=opds-catalog", rel = "next", href = "?page=2" },
+				{ type = "text/html", rel = "alternate", href = "/html" },
+			},
+			entry = {
+				{ id = "dune", title = "Dune", author = { name = "Frank Herbert" },
+					["dc:series"] = "Dune Chronicles", ["dc:series_index"] = "1",
+					["dcterms:publisher"] = "Ace", ["dcterms:issued"] = "1965-08-01T00:00:00Z", ["dcterms:language"] = "eng",
+					content = "Arrakis.", link = {
+						{ rel = "http://opds-spec.org/acquisition", href = "/dune.epub", type = "application/epub+zip", title = "EPUB" },
+						{ rel = "http://opds-spec.org/acquisition/borrow", href = "/borrow/1" },
+						{ rel = "http://opds-spec.org/image", href = "/cover.jpg" },
+						{ rel = "http://opds-spec.org/image/thumbnail", href = "/thumb.jpg" },
+						{ rel = "subsection", type = "application/atom+xml;profile=opds-catalog", href = "/dune" },
+					} },
+				{ id = "pdf", title = { type = "xhtml", div = "PDF Book" }, author = { name = "Ann" },
+					link = { { title = "pdf", type = "text/html", href = "/files/42" } } },
+			},
+		} }
+		local items = Atom.map(catalog, BASE)
+		same({ self = BASE, next = BASE .. "?page=2" }, items.hrefs)
+		local dune, pdf = items[1], items[2]
+		same({ "Dune - Frank Herbert", "Dune", "Frank Herbert", "Ace", "1965-08-01", "eng", "Dune Chronicles", "1", "Arrakis." },
+			{ dune.text, dune.title, dune.author, dune.publisher, dune.published, dune.language, dune.series, dune.series_index, dune.content })
+		same({ { type = "application/epub+zip", href = "https://library.example.org/dune.epub", title = "EPUB" }, { type = "borrow" } }, dune.acquisitions)
+		same({ "https://library.example.org/thumb.jpg", "https://library.example.org/thumb.jpg", true },
+			{ dune.thumbnail, dune.cover_url, dune.lazy_load_cover })
+		eq("https://library.example.org/dune", dune.url)
+		same({ "PDF Book - Ann", { { type = "pdf", href = "https://library.example.org/files/42.pdf" } } }, { pdf.text, pdf.acquisitions })
+		is_nil(pdf.cover_url)
+	end)
+
 	it("opds2 maps localized publications, acquisitions, images, groups and shelves", function()
 		local BASE, ACQ = "https://library.example.org/opds2/catalog?page=2", "http://opds-spec.org/acquisition"; local Mapper
-		local function registry()
-			local m = { ["application/epub+zip"] = "epub", ["application/pdf"] = "pdf", ["application/x-cbz"] = "cbz", ["application/vnd.comicbook+zip"] = "cbz" }
-			return { mimeToExt = function(_, mime) return m[mime] end, hasProvider = function(_, file, mime)
-				if mime then return m[mime] ~= nil end; local ext = type(file) == "string" and file:match("%.([^./]+)$"); return ext == "epub" or ext == "pdf" or ext == "cbz"
-			end }
-		end
 		local function context(o)
-			local c = { catalog_type = "application/atom%+xml",
-				acquisition_rel = "^http://opds%-spec%.org/acquisition", borrow_rel = ACQ .. "/borrow",
-				catalog_rel = { subsection = true }, image_rel = { ["http://opds-spec.org/image"] = true },
-				thumbnail_rel = { ["http://opds-spec.org/image/thumbnail"] = true }, sync = false }
+			local c = { sync = false }
 			for k, v in pairs(o or {}) do c[k] = v end; return c
 		end
 		local function titles(items) local out = {} for i, item in ipairs(items) do out[i] = item.text end; return out end

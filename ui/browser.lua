@@ -5,41 +5,10 @@ local _ = require("gettext")
 local OPDSCoverMenu = require("ui.menus")
 local MenuBuilder = require("ui.menu_builder")
 local Catalog = require("catalog")
-local Fetch = require("feed.fetch")
 local Loader = require("feed.loader")
-local Headers = require("lib.headers")
-local Downloads = require("downloads")
 local UIUtils = require("ui.utils")
 
 local ICON_MENU, ICON_PLUS = "appbar.menu", "plus"
-local CATALOG_TYPE = "application/atom%+xml"
-local ACQUISITION_REL = "^http://opds%-spec%.org/acquisition"
-local BORROW_REL = "http://opds-spec.org/acquisition/borrow"
-local CATALOG_REL = {
-	subsection = true, ["http://opds-spec.org/subsection"] = true, ["http://opds-spec.org/crawlable"] = true,
-	["http://opds-spec.org/sort/popular"] = true, ["http://opds-spec.org/sort/new"] = true,
-}
-local IMAGE_REL = { ["http://opds-spec.org/image"] = true, ["http://opds-spec.org/cover"] = true, ["x-stanza-cover-image"] = true }
-local THUMBNAIL_REL = {
-	["http://opds-spec.org/image/thumbnail"] = true, ["http://opds-spec.org/thumbnail"] = true, ["x-stanza-cover-image-thumbnail"] = true,
-}
-local MAPPER_FIELDS = {
-	"catalog_type", "acquisition_rel", "borrow_rel",
-	"catalog_rel", "image_rel", "thumbnail_rel",
-}
-local function originFor(browser) return Headers.originKey(browser.root_catalog_url) or false end
-local function mapperContext(browser)
-	local context = {
-		sync = browser.sync, basic_auth_origin = originFor(browser),
-		username = browser.root_catalog_username, password = browser.root_catalog_password,
-	}
-	for __, key in ipairs(MAPPER_FIELDS) do context[key] = browser[key] end
-	return context
-end
-local function setRootCatalog(browser, root)
-	browser.root_catalog_title = root.text
-	for __, key in ipairs({ "url", "username", "password", "collection" }) do browser["root_catalog_" .. key] = root[key] end
-end
 local function showKeyboard(dialog)
 	UIManager:show(dialog)
 	dialog:onShowKeyboard()
@@ -64,18 +33,13 @@ local function appendItems(items, browser, itemnumber)
 	browser:switchItemTable(browser.catalog_title, browser.item_table, itemnumber or -1)
 	return true
 end
-local OPDSBrowser = OPDSCoverMenu:extend {
-	title_shrink_font_to_fit = true, catalog_type = CATALOG_TYPE, acquisition_rel = ACQUISITION_REL,
-	borrow_rel = BORROW_REL, catalog_rel = CATALOG_REL, image_rel = IMAGE_REL,
-	thumbnail_rel = THUMBNAIL_REL, root_catalog_title = nil, root_catalog_username = nil, root_catalog_password = nil,
-	root_catalog_collection = nil,
-}
+local OPDSBrowser = OPDSCoverMenu:extend { title_shrink_font_to_fit = true }
 function OPDSBrowser:init()
 	self:cancelCatalogLoad()
-	require("net.http").setCatalogs(self.servers)
 	self.item_table = Catalog.rootItems(self.servers)
 	self.catalog_title, self.title_bar_left_icon, self.title_bar_right_icon = nil, ICON_MENU, nil
 	self.onLeftButtonTap = function() self:showOPDSMenu() end
+	self.session = nil
 	OPDSCoverMenu.init(self)
 	if Device:hasKeys() then self.key_events.Back, self.key_events.Close = { { Device.input.group.Back } }, { { "Home" } } end
 end
@@ -93,8 +57,8 @@ function OPDSBrowser:showOPDSMenu() UIManager:show(MenuBuilder.buildOPDSMenu(sel
 function OPDSBrowser:showCatalogMenu() UIManager:show(MenuBuilder.buildCatalogMenu(self, self.paths[#self.paths].url)) end
 function OPDSBrowser:addEditCatalog(item) showKeyboard(MenuBuilder.buildCatalogEditDialog(self, item)) end
 function OPDSBrowser:addSubCatalog(item_url) showKeyboard(MenuBuilder.buildSubCatalogDialog(self, item_url)) end
-function OPDSBrowser:editCatalogFromInput(fields, item, no_refresh)
-	local _, itemnumber, should_refresh = Catalog.edit(self.servers, self.item_table, fields, item, no_refresh)
+function OPDSBrowser:editCatalogFromInput(input, item, no_refresh)
+	local itemnumber, should_refresh = Catalog.edit(self.servers, self.item_table, input, item, no_refresh)
 	if should_refresh then self:switchItemTable(nil, self.item_table, itemnumber) end
 	self:markDirty()
 end
@@ -103,10 +67,8 @@ function OPDSBrowser:deleteCatalog(item)
 	self:switchItemTable(nil, self.item_table, -1)
 	self:markDirty()
 end
-function OPDSBrowser:genItemTableFromURL(item_url)
-	local packet = Loader.prepare(item_url, mapperContext(self))
-	if packet.state then Fetch.applyRequestState(packet.state) end
-	return packet.items or {}
+function OPDSBrowser:genItemTableFromURL(item_url, context)
+	return Loader.loadItems(item_url, context or Catalog.context(self.session))
 end
 function OPDSBrowser:cancelCatalogLoad()
 	self._catalog_generation = (self._catalog_generation or 0) + 1
@@ -131,22 +93,21 @@ function OPDSBrowser:loadCatalog(item_url, context, callback)
 end
 function OPDSBrowser:updateCatalog(item_url, paths_updated, options)
 	options = options or {}
-	local context = options.context or mapperContext(self)
+	local context = options.context or Catalog.context(self.session)
 	return self:loadCatalog(item_url, context, function(packet)
 		if not packet or packet.error or #packet.items == 0 then return end
 		if options.paths then self.paths = options.paths end
-		if options.root then setRootCatalog(self, options.root) end
+		if options.root then self.session = Catalog.session(options.root) end
 		self.catalog_title = options.title or self.catalog_title
 		applyCatalog(packet.items, item_url, self, paths_updated)
 	end)
 end
 function OPDSBrowser:appendCatalog(item_url, done)
-	return self:loadCatalog(item_url, mapperContext(self), function(packet, cancelled)
+	return self:loadCatalog(item_url, Catalog.context(self.session), function(packet, cancelled)
 		local appended = packet and not packet.error and packet.items and appendItems(packet.items, self, self:getFocusedItemNumber())
 		if done then done(appended == true, cancelled) end
 	end)
 end
-function OPDSBrowser:getLocalDownloadPath(filename, filetype) return Downloads.localPath(self, filename, filetype) end
 function OPDSBrowser:onMenuSelect(item)
 	self:cancelCatalogLoad()
 	local acquisitions = item.acquisitions
@@ -163,14 +124,15 @@ end
 function OPDSBrowser:openCatalog(item)
 	self:cancelCatalogLoad()
 	local generation, root = self._catalog_generation, #self.paths == 0
-	local context = mapperContext(self)
-	if root then
-		context.username, context.password = item.username, item.password
-		context.basic_auth_origin = Headers.originKey(item.url) or false
-	end
+	local session = root and Catalog.session(item) or self.session
+	local context = Catalog.context(session)
 	NetworkMgr:runWhenConnected(function()
 		if self._catalog_generation ~= generation then return end
-		self:updateCatalog(item.url, false, { context = context, title = item.text or self.catalog_title or self.root_catalog_title, root = root and item or nil })
+		self:updateCatalog(item.url, false, {
+			context = context,
+			title = item.text or self.catalog_title or (session and session.title),
+			root = root and item or nil,
+		})
 	end)
 end
 function OPDSBrowser:onMenuHold(item)
@@ -185,8 +147,7 @@ function OPDSBrowser:onMenuHold(item)
 	local function sync(force)
 		return closeThen(function()
 			NetworkMgr:runWhenConnected(function()
-				self.sync_force = force
-				self:checkSyncDownload(item.idx)
+				self:checkSyncDownload(item.idx, force)
 			end)
 		end)
 	end
@@ -263,9 +224,5 @@ function OPDSBrowser:setSyncDir() require("sync").showSyncDirChooser(self) end
 function OPDSBrowser:getFileName(item)
 	return UIUtils.defaultFilename(item)
 end
-function OPDSBrowser:updateFieldInCatalog(item, name, value)
-	item[name] = value
-	self:markDirty()
-end
-function OPDSBrowser:checkSyncDownload(idx) require("sync").checkAndStartSync(self, idx) end
+function OPDSBrowser:checkSyncDownload(idx, force) require("sync").checkAndStartSync(self, idx, force) end
 return OPDSBrowser

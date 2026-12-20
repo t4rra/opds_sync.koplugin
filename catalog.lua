@@ -4,6 +4,27 @@ local RequestHeaders = require("lib.headers")
 local _ = require("gettext")
 local Catalog = {}
 
+function Catalog.session(source)
+	return {
+		url = source.url,
+		title = source.text or source.title,
+		username = source.username,
+		password = source.password,
+		collection = source.collection,
+		origin = RequestHeaders.originKey(source.url) or false,
+	}
+end
+
+function Catalog.context(session, sync)
+	session = session or {}
+	return {
+		username = session.username,
+		password = session.password,
+		basic_auth_origin = session.origin or false,
+		sync = sync,
+	}
+end
+
 function Catalog.buildRootEntry(server)
 	local icons = ((server.sync or server.mirror) and "\u{f46a} " or "") .. (server.username and "\u{f2c0}" or "")
 	return {
@@ -22,17 +43,18 @@ function Catalog.rootItems(servers)
 	return item_table
 end
 
-function Catalog.edit(servers, item_table, fields, item, no_refresh)
-	local headers = RequestHeaders.copy(fields[6])
-	local url = fields[2]
+function Catalog.edit(servers, item_table, input, item, no_refresh)
+	local headers = RequestHeaders.copy(input.headers)
+	local url = input.url
 	if not url:match("^%a+://") then url = "http://" .. url end
 	local server = {
-		title = fields[1], url = url,
-		username = fields[3] ~= "" and fields[3] or nil, password = fields[4] ~= "" and fields[4] or nil,
-		sync = fields[5],
+		title = input.title, url = url,
+		username = input.username ~= "" and input.username or nil,
+		password = input.password ~= "" and input.password or nil,
+		sync = input.sync,
 		headers = headers and #headers > 0 and headers or nil,
-		mirror = fields[7] == true or nil,
-		collection = fields[8] == true or nil,
+		mirror = input.mirror == true or nil,
+		collection = input.collection == true or nil,
 	}
 	local index = item and item.idx or #servers + 1
 	if item then
@@ -45,7 +67,7 @@ function Catalog.edit(servers, item_table, fields, item, no_refresh)
 		item_table[index] = entry
 		if item then entry.idx = index end
 	end
-	return index, item and -1 or index, not no_refresh
+	return item and -1 or index, not no_refresh
 end
 
 function Catalog.delete(servers, item_table, item)

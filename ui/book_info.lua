@@ -48,7 +48,7 @@ local function closeAndDownload(browser, item, dl)
 end
 local function fullCover(browser, cover_link)
 	if not cover_link then return end
-	CoverViewer.show(cover_link, browser.root_catalog_username, browser.root_catalog_password, browser.root_catalog_url or false)
+	CoverViewer.show(cover_link, browser.session)
 end
 local function showFormatSelectionDialog(browser, item, downloadable)
 	local buttons = {}
@@ -68,14 +68,14 @@ end
 function BookInfoDialog.showDownloadOptionsDialog(browser, item)
 	local filename_orig = UIUtils.defaultFilename(item)
 	local current_filename = browser._custom_filename or filename_orig
-	browser.options_dialog = ButtonDialog:new { title = T(_("Download Options\n\nFolder: %1\n\nFilename: %2"), BD.dirpath(Downloads.currentDir(browser)), current_filename),
+	browser.options_dialog = ButtonDialog:new { title = T(_("Download Options\n\nFolder: %1\n\nFilename: %2"), BD.dirpath(Downloads.currentDir()), current_filename),
 		buttons = {
 			{ button(_("Choose folder"), function()
 				UIManager:close(browser.options_dialog)
 				require("ui/downloadmgr"):new { onConfirm = function(path)
 					logger.dbg("Download folder set to", path)
 					G_reader_settings:saveSetting("download_dir", path)
-				end }:chooseDir(Downloads.currentDir(browser))
+				end }:chooseDir(Downloads.currentDir())
 			end) },
 			{ button(_("Change filename"), function()
 				UIManager:close(browser.options_dialog)
@@ -158,8 +158,7 @@ function BookInfoDialog.build(browser, item)
 					UIManager:setDirty(dialog, "ui")
 				end
 			end
-			cover_batch, halt_cover_loading = Covers.loadImages({ cover_link }, function(_, content) updateCover(content) end, browser.root_catalog_username,
-				browser.root_catalog_password, browser.root_catalog_url or false)
+			cover_batch, halt_cover_loading = Covers.loadImages({ cover_link }, function(_, content) updateCover(content) end, browser.session)
 		end
 	end
 	local face = Font:getFace("x_smallinfofont")

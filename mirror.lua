@@ -6,7 +6,7 @@ local Mirror = {
 	MAX_SUBFEED_DEPTH = 2,
 }
 
-function Mirror.enumerate(browser, url)
+function Mirror.enumerate(browser, url, context)
 	local desired, order, seen, complete = {}, {}, {}, true
 	if type(url) ~= "string" or url == "" then return desired, order, false end
 	seen[url] = true
@@ -18,7 +18,7 @@ function Mirror.enumerate(browser, url)
 				complete = false
 				return
 			end
-			local ok, items = pcall(browser.genItemTableFromURL, browser, current)
+			local ok, items = pcall(browser.genItemTableFromURL, browser, current, context)
 			if not ok or type(items) ~= "table" or #items == 0 then
 				complete = false
 				return

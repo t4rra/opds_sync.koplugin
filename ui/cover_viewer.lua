@@ -11,14 +11,15 @@ local CoverViewer = {}
 
 local function showError(text) UIManager:show(InfoMessage:new { text = text }) end
 
-function CoverViewer.show(cover_url, username, password, basic_auth_origin)
+function CoverViewer.show(cover_url, session)
 	if type(cover_url) ~= "string" or cover_url == "" then return end
+	session = session or {}
 	Trapper:wrap(function()
 		local info = InfoMessage:new { text = _("Loading cover… (tap to cancel)") }
 		UIManager:show(info)
 		UIManager:forceRePaint()
 		local completed, content = Trapper:dismissableRunInSubprocess(function()
-			local ok, data = Http.fetch(cover_url, nil, nil, username, password, basic_auth_origin)
+			local ok, data = Http.fetch(cover_url, nil, nil, session.username, session.password, session.origin)
 			return ok and data or nil
 		end, info)
 		if completed then UIManager:close(info) end

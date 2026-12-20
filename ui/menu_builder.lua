@@ -31,7 +31,6 @@ function OPDSMenuBuilder.buildOPDSMenu(browser)
 			actionRow(_("Add catalog"), function() browser:addEditCatalog() end), {},
 			actionRow(_("Sync"), function()
 				NetworkMgr:runWhenConnected(function()
-					browser.sync_force = false
 					browser:checkSyncDownload()
 				end)
 			end),
@@ -96,9 +95,12 @@ function OPDSMenuBuilder.buildCatalogEditDialog(browser, item)
 			UIUtils.info(_("Catalog name cannot be empty"), 3)
 			return
 		end
-		new_fields[2] = validated_url_or_error
-		new_fields[5], new_fields[6], new_fields[7], new_fields[8] = sync_catalog.checked or nil, headers, mirror_sync.checked or nil, collection_catalog.checked or nil
-		browser:editCatalogFromInput(new_fields, item)
+		browser:editCatalogFromInput({
+			title = new_fields[1], url = validated_url_or_error,
+			username = new_fields[3], password = new_fields[4],
+			sync = sync_catalog.checked or nil, headers = headers,
+			mirror = mirror_sync.checked or nil, collection = collection_catalog.checked or nil,
+		}, item)
 		UIManager:close(dialog)
 	end
 	dialog = MultiInputDialog:new {
@@ -137,12 +139,17 @@ local function confirmInputDialog(title, opts, confirm_text, onConfirm)
 	return dialog
 end
 function OPDSMenuBuilder.buildSubCatalogDialog(browser, item_url)
-	return confirmInputDialog(_("Add OPDS catalog"), { input = browser.root_catalog_title .. " - " .. browser.catalog_title }, _("Save"), function(dialog)
+	local session = browser.session or {}
+	local catalog_title = browser.catalog_title or ""
+	return confirmInputDialog(_("Add OPDS catalog"), { input = (session.title or catalog_title) .. " - " .. catalog_title }, _("Save"), function(dialog)
 		local name = dialog:getInputText()
 		if name ~= "" then
 			UIManager:close(dialog)
-			local username, password = Http.basicCredentialsFor(item_url, browser.root_catalog_url, browser.root_catalog_username, browser.root_catalog_password)
-			browser:editCatalogFromInput({ name, item_url, username, password, nil, Http.customHeadersFor(item_url), nil }, nil, true)
+			local username, password = Http.basicCredentialsFor(item_url, session.url, session.username, session.password)
+			browser:editCatalogFromInput({
+				title = name, url = item_url, username = username, password = password,
+				headers = Http.customHeadersFor(item_url),
+			}, nil, true)
 		end
 	end)
 end

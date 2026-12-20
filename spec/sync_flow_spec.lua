@@ -16,10 +16,22 @@ local function loadSync(shown)
 		["ui/downloadmgr"] = {},
 		downloads = {
 			getFiletype = function(link) return link and link.href and link.href:match("%.([^.]+)$") end,
+			localPath = function(dir, name, ext) return dir .. "/" .. name .. "." .. ext end,
 			downloadPendingSyncs = function() end,
 		},
 	}
 	return helper.load("sync", stubs)
+end
+
+local function newRun(browser, force)
+	return {
+		servers = browser.servers or {},
+		pending_syncs = browser.pending_syncs or {},
+		sync_dir = browser.settings and browser.settings.sync_dir,
+		force = force == true,
+		server_list = {},
+		mirror_results = {},
+	}
 end
 
 local function entry(id, title, href)
@@ -35,8 +47,9 @@ describe("sync flow", function()
 		local Sync = loadSync(shown)
 		local Tracking = helper.load("tracking")
 		local dir = helper.tmpdir()
-		local serverA = { url = CATALOG, title = "A", sync = true }
-		local serverB = { url = CATALOG2, title = "B", sync = true }
+		local contexts = {}
+		local serverA = { url = CATALOG, title = "A", sync = true, username = "user-a", password = "pass-a" }
+		local serverB = { url = CATALOG2, title = "B", sync = true, username = "user-b", password = "pass-b" }
 		local browser = {
 			settings = { sync_dir = dir },
 			servers = { serverA, serverB },
@@ -46,14 +59,18 @@ describe("sync flow", function()
 				[CATALOG2] = { entry("b1", "Gamma") },
 			},
 			getFileName = function(_, item) return item.title end,
-			getLocalDownloadPath = function(_, name, ext) return dir .. "/" .. name .. "." .. ext end,
-			genItemTableFromURL = function(self, url) return self.feeds[url] or {} end,
-			updateFieldInCatalog = function(self, server, key, value) self.last_download = { server.url, key, value } end,
+			genItemTableFromURL = function(self, url, context)
+				contexts[url] = context
+				return self.feeds[url] or {}
+			end,
 		}
 
-		Sync.fillPendingSyncs(browser, serverA)
-		Sync.fillPendingSyncs(browser, serverB)
+		local run = newRun(browser)
+		Sync.fillPendingSyncs(browser, serverA, run)
+		Sync.fillPendingSyncs(browser, serverB, run)
 		eq(3, #browser.pending_syncs)
+		same({ username = "user-a", password = "pass-a", basic_auth_origin = "https://library.example.org:443", sync = true }, contexts[CATALOG])
+		same({ username = "user-b", password = "pass-b", basic_auth_origin = "https://library.example.org:443", sync = true }, contexts[CATALOG2])
 		local manifest = Tracking.load(dir)
 		eq("Alpha.epub", manifest.catalogs[CATALOG].a1.file)
 		eq("Beta.epub", manifest.catalogs[CATALOG].a2.file)
@@ -82,12 +99,10 @@ describe("sync flow", function()
 				[section] = { entry("inside", "Inside") },
 			},
 			getFileName = function(_, item) return item.title end,
-			getLocalDownloadPath = function(_, name, ext) return dir .. "/" .. name .. "." .. ext end,
 			genItemTableFromURL = function(self, url) return self.feeds[url] or {} end,
-			updateFieldInCatalog = function(self, server, key, value) self.last_download = { server.url, key, value } end,
 		}
 
-		Sync.fillPendingSyncs(browser, server)
+		Sync.fillPendingSyncs(browser, server, newRun(browser))
 		local manifest = Tracking.load(dir)
 		is_table(manifest.catalogs[CATALOG].inside); is_nil(manifest.catalogs[CATALOG]["nav-id"])
 		eq(1, #browser.pending_syncs); eq(dir .. "/Section.epub", browser.pending_syncs[1].file)
@@ -166,14 +181,14 @@ describe("sync flow", function()
 			pending_syncs = {},
 			feeds = { [CATALOG] = feed },
 			getFileName = function(_, item) return item.title end,
-			getLocalDownloadPath = function(_, name, ext) return dir .. "/" .. name .. "." .. ext end,
 			genItemTableFromURL = function(self, url) return self.feeds[url] or {} end,
 		}
 
-		Sync.fillMirrorPendingSyncs(browser, server)
+		local run = newRun(browser)
+		Sync.fillMirrorPendingSyncs(browser, server, run)
 
 		is_true(helper.exists(shared)); is_true(helper.exists(noted)); is_true(helper.exists(kept)); assert.is_false(helper.exists(gone))
-		local result = browser.mirror_results[CATALOG]
+		local result = run.mirror_results[CATALOG]
 		same({ gone }, result.deleted)
 		local detached = { table.unpack(result.detached) }; table.sort(detached)
 		same({ noted, shared }, detached)
@@ -226,15 +241,15 @@ describe("sync flow", function()
 			settings = { sync_dir = dir }, servers = { serverA, serverB }, pending_syncs = {},
 			feeds = { [CATALOG] = { entry("other", "other") } },
 			getFileName = function(_, item) return item.title end,
-			getLocalDownloadPath = function(_, name, ext) return dir .. "/" .. name .. "." .. ext end,
 			genItemTableFromURL = function(self, url) return self.feeds[url] or {} end,
 		}
 
-		Sync.fillMirrorPendingSyncs(browser, serverA)
+		local run = newRun(browser)
+		Sync.fillMirrorPendingSyncs(browser, serverA, run)
 		is_true(helper.exists(shared)); same({}, rc.removed); is_true(rc.coll.Shelf[shared])
 		local after = Tracking.load(dir)
 		is_nil(after.catalogs[CATALOG].a); is_table(after.catalogs[CATALOG2].b)
-		same({ shared }, browser.mirror_results[CATALOG].detached)
+		same({ shared }, run.mirror_results[CATALOG].detached)
 	end)
 
 	it("manual download records tracking and collection using click-time catalog context", function()
@@ -242,7 +257,8 @@ describe("sync flow", function()
 		local dir = helper.tmpdir()
 		local captured = {}
 		helper.stub("downloads", {
-			localPath = function(_, filename, ext) return dir .. "/" .. filename .. "." .. ext end,
+			currentDir = function() return dir end,
+			localPath = function(download_dir, filename, ext) return download_dir .. "/" .. filename .. "." .. ext end,
 			checkDownloadFile = function(_, path, _, _, _, callback, options)
 				captured.path, captured.callback, captured.options = path, callback, options
 			end,
@@ -263,16 +279,16 @@ describe("sync flow", function()
 		local DownloadDialogs = helper.load("ui.download_dialogs")
 		local shown = {}
 		local browser = {
-			settings = { sync_dir = dir }, root_catalog_url = CATALOG, root_catalog_title = "Shelf",
-			root_catalog_username = "u", root_catalog_password = "p", root_catalog_collection = true,
+			settings = { sync_dir = dir },
+			session = { url = CATALOG, title = "Shelf", username = "u", password = "p", collection = true, origin = "https://library.example.org:443" },
 			file_downloaded_callback = function(file) shown[#shown + 1] = file end,
 		}
 		local item = { id = "book1", title = "Book", acquisitions = { { href = "https://books.example.org/book1.epub" } } }
 		DownloadDialogs.download(browser, item, "Shelf Book", item.acquisitions[1], "epub")
-		browser.root_catalog_url, browser.root_catalog_title, browser.root_catalog_collection = CATALOG2, "Other", false
+		browser.session = { url = CATALOG2, title = "Other", collection = false, username = "x", password = "y", origin = "https://library.example.org:443" }
 		helper.write(captured.path, "book")
 		captured.callback(captured.path)
-		eq(1, #shown); eq(captured.path, shown[1])
+		eq(1, #shown); eq(captured.path, shown[1]); eq("https://library.example.org:443", captured.options.basic_auth_origin)
 		local manifest = Tracking.load(dir)
 		eq("Shelf Book.epub", manifest.catalogs[CATALOG].book1.file); is_nil(manifest.catalogs[CATALOG2])
 		is_true(rc.coll.Shelf[captured.path]); eq("Shelf", rc.added[1][1]); eq(captured.path, rc.added[1][2])
@@ -281,20 +297,20 @@ describe("sync flow", function()
 	it("summary counts detached books as removed and explains why", function()
 		local shown = {}
 		local Sync = loadSync(shown)
-		local browser = {
+		local run = {
 			mirror_results = {
 				[CATALOG] = { deleted = {}, detached = { "/a.epub", "/b.epub" } },
 				[CATALOG2] = { deleted = { "/c.epub" }, detached = {} },
 			},
 			pending_syncs = {},
 		}
-		Sync.showSyncSummary(browser)
+		Sync.showSyncSummary({}, run)
 		local text = shown[1].text
 		is_true(text:find("Removed: 3 books", 1, true) ~= nil)
 		is_true(text:find("Mirror sync: 2 books kept for another catalog or collection.", 1, true) ~= nil)
 
-		browser.mirror_results = { [CATALOG] = { detached = { "/only.epub" } } }
-		Sync.showSyncSummary(browser)
+		run = { mirror_results = { [CATALOG] = { detached = { "/only.epub" } } }, pending_syncs = {} }
+		Sync.showSyncSummary({}, run)
 		text = shown[2].text
 		is_true(text:find("Removed: 1 book", 1, true) ~= nil)
 		is_true(text:find("Mirror sync: 1 book kept for another catalog or collection.", 1, true) ~= nil)

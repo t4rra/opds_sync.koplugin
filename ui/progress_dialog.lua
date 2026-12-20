@@ -65,7 +65,7 @@ end
 function DownloadProgressDialog:onCloseWidget() UIManager:setDirty(nil, "ui") end
 function DownloadProgressDialog:reportProgress(info)
 	info = info or {}
-	for __, key in ipairs({ "total", "index", "done" }) do
+	for __, key in ipairs({ "total", "done" }) do
 		if info[key] ~= nil then self[key] = info[key] end
 	end
 	if info.bytes ~= nil then self.bytes = math.max(info.bytes, 0) end

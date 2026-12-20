@@ -8,6 +8,7 @@ local _ = require("gettext")
 local UrlUtils = require("lib.url")
 local FileUtils = require("lib.file")
 local Entry = require("feed.entry")
+local Protocol = require("feed.protocol")
 local Atom = {}
 
 local hasText = Entry.hasText
@@ -69,7 +70,7 @@ function Atom.parse(text)
 	return assert(flatTable(luxl.new(text, #text)))
 end
 
-function Atom.map(catalog, item_url, context)
+function Atom.map(catalog, item_url)
 	local items = {}
 	if not catalog then return items end
 	local feed = catalog.feed or catalog
@@ -79,7 +80,7 @@ function Atom.map(catalog, item_url, context)
 	end
 	for __, link in ipairs(feed.link or {}) do
 		if link.type ~= nil then
-			if link.type:find(context.catalog_type) and link.rel and link.href then
+			if link.type:find(Protocol.CATALOG_TYPE) and link.rel and link.href then
 				hrefs[link.rel] = build_href(link.href)
 			end
 		end
@@ -90,17 +91,17 @@ function Atom.map(catalog, item_url, context)
 		local item = { id = type(entry.id) == "string" and entry.id or nil, acquisitions = acquisitions }
 		for ___, link in ipairs(entry.link or {}) do
 			local href = build_href(link.href)
-			if UrlUtils.isCatalogNavigationLink(link, context.catalog_type, context.catalog_rel) then
+			if UrlUtils.isCatalogNavigationLink(link, Protocol.CATALOG_TYPE, Protocol.CATALOG_REL) then
 				item.url = href
 			end
 			if link.rel or link.title then
 				local before = #acquisitions
-				if link.rel == context.borrow_rel then
+				if link.rel == Protocol.BORROW_REL then
 					acquisitions[#acquisitions + 1] = { type = "borrow" }
-				elseif UrlUtils.isAcquisitionLink(link, context.acquisition_rel) then
+				elseif UrlUtils.isAcquisitionLink(link, Protocol.ACQUISITION_REL) then
 					acquisitions[#acquisitions + 1] = { type = link.type, href = href, title = link.title }
-				elseif context.thumbnail_rel[link.rel] then item.thumbnail = href
-				elseif context.image_rel[link.rel] then item.image = href
+				elseif Protocol.THUMBNAIL_REL[link.rel] then item.thumbnail = href
+				elseif Protocol.IMAGE_REL[link.rel] then item.image = href
 				elseif link.rel ~= "alternate" and FileUtils.mimeExtension(link.type, DocumentRegistry) then
 					acquisitions[#acquisitions + 1] = { type = link.type, href = href, title = link.title }
 				end

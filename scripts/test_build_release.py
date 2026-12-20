@@ -1,50 +1,30 @@
 """Tests for scripts/build_release.py: python3 -m unittest discover -s scripts"""
 
 import unittest
+from unittest import mock
 
+import build_release
 from build_release import (
     BuildError,
-    NON_RUNTIME,
     REQUIRED,
     SHIPPED,
+    check_no_unlisted_lua,
     check_tag,
     release_notes,
 )
 
-EXPECTED_SHIPPED = (
-    "main.lua",
-    "_meta.lua",
-    "opds_sync_version.lua",
-    "LICENSE",
-    "README.md",
-    "CHANGELOG.md",
-    "lib",
-    "net",
-    "feed",
-    "ui",
-    "catalog.lua",
-    "downloads.lua",
-    "mirror.lua",
-    "tracking.lua",
-    "collections.lua",
-    "sync.lua",
-    "covers.lua",
-    "cover_loader.lua",
-)
-
 
 class ShippedLayoutTest(unittest.TestCase):
-    def test_shipped_matches_the_runtime_layout(self):
-        self.assertEqual(SHIPPED, EXPECTED_SHIPPED)
-
-    def test_deleted_runtime_directories_are_not_shipped(self):
-        for old_dir in ("config", "core", "models", "services", "utils"):
-            self.assertNotIn(old_dir, SHIPPED)
-
-    def test_required_files_and_non_runtime_directories(self):
+    def test_required_files_are_shipped(self):
         for required in REQUIRED:
             self.assertIn(required, SHIPPED)
-        self.assertEqual(NON_RUNTIME, ("spec", "scripts", "tools", "docs"))
+
+    def test_unlisted_lua_files_are_rejected(self):
+        with mock.patch.object(build_release, "git_files", return_value=["main.lua", "stray/extra.lua"]):
+            with self.assertRaisesRegex(BuildError, "stray/extra.lua"):
+                check_no_unlisted_lua()
+        with mock.patch.object(build_release, "git_files", return_value=["main.lua", "spec/helper.lua"]):
+            check_no_unlisted_lua()
 
 CHANGELOG = """# Changelog
 

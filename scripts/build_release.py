@@ -51,7 +51,7 @@ SHIPPED = (
     "cover_loader.lua",
 )
 # Top-level directories that hold Lua code but are not part of the plugin.
-NON_RUNTIME = ("spec", "scripts", "tools", "docs")
+NON_RUNTIME = ("spec", "scripts")
 # Without these KOReader cannot load the plugin.
 REQUIRED = ("main.lua", "_meta.lua", "opds_sync_version.lua")
 

@@ -14,7 +14,7 @@ KOReader plugin for browsing and syncing from OPDS servers.
 
 ## Install
 
-You can install this plugin via [storefront](https://github.com/ultimatejimmy/storefront.koplugin) to automatically keep it updated.
+Search for and install this plugin via [storefront](https://github.com/ultimatejimmy/storefront.koplugin) to automatically keep it updated.
 
 Alternatively:
 

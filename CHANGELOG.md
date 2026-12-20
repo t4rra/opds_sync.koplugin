@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] - 2026-12-20
 
+V2 improves downloading performace while cleaning up the codebase/features to gear the plugin for a sync/download workflow.
+
 ### Added
 
-- Per-catalog **Create collection** toggle that lazily creates or reuses a KOReader collection named after the catalog for synced and manually downloaded books (backfilled on next sync).
+- Per-catalog *Create collection* toggle that creates a KOReader collection for the synced catalog/manually downloaded books.
 
 ### Changed
 
@@ -25,8 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Mirror sync keeps a file still used by another catalog or collection and removes it only from the catalog's collection.
-- Android live indicator updates.
+- Download live indicator not updating on android.
 
 ## [1.7.0-t4rra.1] - 2026-11-14
 

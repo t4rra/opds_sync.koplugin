@@ -50,11 +50,11 @@ function FeedFetch.applyRequestState(state)
 	for _, message in ipairs(state.errors) do reportError(message) end
 end
 
-function FeedFetch.fetchFeed(item_url, username, password, cached, state, basic_auth_origin)
+function FeedFetch.fetchFeed(item_url, username, password, cached, state)
 	local BD = require("ui/bidi")
 	local socketutil = require("socketutil")
 	item_url = Url.stripFragment(item_url)
-	if basic_auth_origin == nil and state then basic_auth_origin = state.basic_auth_origin end
+	local basic_auth_origin = state and state.basic_auth_origin or false
 	socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
 	local own_headers = { ["Accept-Encoding"] = "identity" }
 	if cached then
@@ -83,15 +83,11 @@ function FeedFetch.fetchFeed(item_url, username, password, cached, state, basic_
 	if cached and code == 304 then return cached.xml, headers, cached.response_url end
 	if code == 200 then return info.body ~= "" and info.body, headers, info.url end
 	local text, icon
-	if headers and headers.location and code == 301 then
-		text = T(_("The catalog has been permanently moved. Please update catalog URL to '%1'."), BD.url(headers.location))
-	elseif headers and headers.location and code == 302
-		and info.url:match("^https") and headers.location:match("^http[^s]") then
-		text = T(
-			_("Insecure HTTPS → HTTP downgrade attempted by redirect from:\n\n'%1'\n\nto\n\n'%2'.\n\nPlease inform the server administrator that many clients disallow this because it could be a downgrade attack."),
-			BD.url(info.url), BD.url(headers.location)
-		)
+	if info and info.blocked_downgrade then
+		text = Http.downgradeMessage(info.blocked_downgrade)
 		icon = "notice-warning"
+	elseif headers and headers.location and code == 301 then
+		text = T(_("The catalog has been permanently moved. Please update catalog URL to '%1'."), BD.url(headers.location))
 	else
 		local messages = {
 			["401"] = _("Authentication required for catalog. Please add a username and password."),
@@ -113,15 +109,13 @@ function FeedFetch.isWebPage(text)
 	return head:match("^%s*<!doctype%s+html[%s>]") ~= nil or head:match("^%s*<html[%s>]") ~= nil
 end
 
-function FeedFetch.parseFeed(item_url, username, password, state, basic_auth_origin)
+function FeedFetch.parseFeed(item_url, username, password, state)
 	local BD = require("ui/bidi")
 	item_url = Url.stripFragment(item_url)
-	if basic_auth_origin == nil and state then basic_auth_origin = state.basic_auth_origin end
+	local basic_auth_origin = state and state.basic_auth_origin or false
 	local key = "opds|catalog|" .. Http.cacheKey(item_url, username, password, basic_auth_origin)
 	local cached = cache[key]
-	local feed, headers, response_url = FeedFetch.fetchFeed(
-		item_url, username, password, cached, state, basic_auth_origin
-	)
+	local feed, headers, response_url = FeedFetch.fetchFeed(item_url, username, password, cached, state)
 	local content_type = headers and headers["content-type"]
 	if feed and cached and feed == cached.xml then
 		content_type = cached.content_type or content_type
@@ -150,11 +144,11 @@ function FeedFetch.parseFeed(item_url, username, password, state, basic_auth_ori
 end
 
 function FeedFetch.genItemTableFromURL(
-	item_url, username, password, catalog_parser, state, basic_auth_origin
+	item_url, username, password, catalog_parser, state
 )
 	local BD = require("ui/bidi")
 	local ok, catalog = pcall(
-		FeedFetch.parseFeed, item_url, username, password, state, basic_auth_origin
+		FeedFetch.parseFeed, item_url, username, password, state
 	)
 	if ok and catalog then return catalog_parser(catalog, item_url) end
 	logger.info("Cannot get catalog info from", item_url, ok and "Failed to fetch or parse feed" or tostring(catalog))

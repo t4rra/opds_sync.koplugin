@@ -111,8 +111,10 @@ function Http.request(request, options)
 			local location = response_headers.location:match("^%s*(.-)%s*$")
 			if location ~= "" then
 				target = Url.buildAbsolute(url, location:gsub(" ", "%%20"))
-				local target_origin = Headers.originKey(target)
-				if not target_origin or (isHttps(origin) and not isHttps(target_origin)) then
+				local target_origin = target and Headers.originKey(target)
+				local downgrade = target_origin and isHttps(origin) and not isHttps(target_origin)
+				if not target_origin or downgrade then
+					if downgrade then info.blocked_downgrade = { from = url, to = target } end
 					target = nil
 				end
 			end
@@ -127,6 +129,16 @@ function Http.request(request, options)
 		info.redirects = info.redirects + 1
 		url = target
 	end
+end
+
+function Http.downgradeMessage(downgrade)
+	local BD = require("ui/bidi")
+	local _ = require("gettext")
+	local T = require("ffi/util").template
+	return T(
+		_("Insecure HTTPS → HTTP downgrade attempted by redirect from:\n\n'%1'\n\nto\n\n'%2'.\n\nPlease inform the server administrator that many clients disallow this because it could be a downgrade attack."),
+		BD.url(downgrade.from), BD.url(downgrade.to)
+	)
 end
 
 function Http.fetch(url, timeout, maxtime, username, password, basic_auth_origin)

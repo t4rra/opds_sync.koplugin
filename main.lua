@@ -12,6 +12,7 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 local UIUtils = require("ui.utils")
 local Covers = require("covers")
+local V = require("opds_sync_version")
 
 local OPDS = WidgetContainer:extend {
 	name = "opdssync",
@@ -99,6 +100,7 @@ function OPDS:addToMainMenu(menu_items)
 						self:saveSetting("save_book_description", not current)
 						UIUtils.info(not current and _("Metadata will be saved with downloaded books.") or _("Metadata will no longer be saved with downloaded books."), 2)
 					end },
+				{ text = T(_("Version: %1"), V.VERSION), enabled = false },
 			} },
 		},
 	}
